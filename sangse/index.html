@@ -109,6 +109,13 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <div class="drop" id="drop"><input type="file" id="file" accept="image/*"><div class="ph" id="ph">여기를 눌러 사진 고르기<br>(휴대폰으로 대충 찍은 사진도 괜찮아요)</div></div>
   </div>
 
+  <div class="card" style="border-color:var(--hot)">
+    <h2>📋 한 번에 붙여넣기</h2>
+    <textarea id="bulk" rows="5" placeholder="상품명, 좋은 점, 대상, 가격, 정보표, 배송 안내를 통째로 붙여 넣으면 알아서 칸을 나눠 넣어요.&#10;&#10;예)&#10;상품명: 스테인리스 보온 텀블러&#10;좋은 점&#10;거꾸로 들어도 새지 않아요&#10;손잡이가 있어 편해요&#10;가격: 19,800원"></textarea>
+    <button class="btn navy" id="bulkGo" style="margin-top:8px;padding:10px;font-size:14px">칸 나눠 넣기</button>
+    <div class="status" id="bulkMsg"></div>
+  </div>
+
   <div class="card">
     <h2><span class="n">2</span>상품 정보</h2>
     <label>상품명 *</label><input type="text" id="name" placeholder="예) 손뜨개 니트 컵받침 4종">
@@ -366,6 +373,65 @@ $('dlFull').onclick=async()=>{if(!$('page').querySelector('section'))return toas
 $('dlSplit').onclick=async()=>{const secs=[...$('page').querySelectorAll('section')];if(!secs.length)return toast('먼저 만들어 주세요');busy(true,'💾 구역별로 나누는 중…');
   try{const zip=new JSZip();for(let i=0;i<secs.length;i++){const c=await shot(secs[i]);const b=await new Promise(r=>c.toBlob(r,'image/png'));zip.file(`${fname()} ${String(i+1).padStart(2,'0')}.png`,b);}
     const z=await zip.generateAsync({type:'blob'});dlBlob(z,`${fname()} 상세페이지 나눔 ${PLATS[S.plat][1]}px.zip`);toast(secs.length+'장 저장했어요');}catch(e){status('저장 실패: '+e.message,'err');}finally{busy(false);}};
+
+
+/* ---------- 통째로 붙여넣기 → 칸 나누기 ---------- */
+const LABELS=[
+ ['name',/^(상품명|제품명|상품\s*이름|상품)$/],
+ ['points',/^(이\s*상품의\s*)?(좋은\s*점|장점|특징|포인트|셀링\s*포인트|강점)(\s*\(.*\))?$/],
+ ['target',/^(누구에게\s*팔고\s*싶나요|판매\s*대상|구매\s*대상|대상|타깃|타겟|고객|추천\s*대상)$/],
+ ['price',/^(판매가|판매\s*가격|가격|정가|금액)$/],
+ ['info',/^(상품\s*정보\s*표?|정보\s*표|스펙|사양|상품\s*상세\s*정보|상품\s*정보표\s*·?\s*배송\s*안내)$/],
+ ['ship',/^(배송\s*[·\/,]?\s*(교환|반품)?\s*(안내|정보)?|교환\s*[·\/,]?\s*반품\s*(안내)?)$/]
+];
+function cleanLine(l){return l.replace(/```\w*/g,'').replace(/\*\*/g,'').replace(/^\s*(#+|[①-⑳]|\d+[.)]|[-•·*▶►✔✓]+)\s*/,'').trim();}
+function labelOf(t){const k=t.replace(/[:：]\s*$/,'').replace(/\(.*?\)/g,'').replace(/\s*(\*|필수|선택)\s*$/,'').trim();for(const [f,re] of LABELS)if(re.test(k))return f;return null;}
+function parseBulk(txt){
+  const out={name:'',points:[],target:'',price:'',info:[],ship:[]};let cur=null,found=0;const free=[];
+  for(const raw of txt.split(/\r?\n/)){
+    if(/^\s*```/.test(raw))continue;
+    const l=cleanLine(raw);if(!l)continue;
+    // 표 줄: | 구성 | 텀블러 |
+    if(/^\|.*\|$/.test(raw.trim())){const c=raw.trim().slice(1,-1).split('|').map(x=>x.replace(/\*\*/g,'').trim());if(c.every(x=>/^:?-+:?$/.test(x)||!x))continue;if(c[0]==='항목'||c[0]==='구분')continue;if(c.length>=2&&c[0]){out.info.push([c[0],c.slice(1).join(' ')]);found++;}continue;}
+    // 머리말만 있는 줄
+    const lb=labelOf(l);if(lb){cur=lb;found++;continue;}
+    // 머리말: 값  (같은 줄)
+    const m=l.match(/^([^:：]{1,18})[:：]\s*(.+)$/);
+    if(m){const f=labelOf(m[1]);
+      if(f){found++;cur=f;add(f,m[2]);continue;}
+      if(cur!=='points'&&cur!=='ship'){out.info.push([m[1].trim(),m[2].trim()]);found++;continue;}}
+    if(cur){
+      if(cur==='info'){const t=l.split(/\t| {2,}/);if(t.length>=2){out.info.push([t[0].trim(),t.slice(1).join(' ').trim()]);continue;}}
+      add(cur,l);
+    }else free.push(l);
+  }
+  function add(f,v){if(f==='points')out.points.push(v);else if(f==='ship')out.ship.push(v);else if(f==='info'){out.info.push(['',v]);}else out[f]=out[f]?out[f]+' '+v:v;}
+  if(free.length){if(!out.name){out.name=free.shift();}out.points=out.points.concat(free);}
+  return {out,found};
+}
+function applyBulk(o){
+  const got=[];
+  // 새로 붙여 넣으면 이전 상품 내용은 비움 (사진·키는 그대로)
+  S.name='';S.points='';S.target='';S.price='';S.ship='';S.info=[['구성',''],['크기',''],['소재','']];S.copy=null;S.scenes=[null,null,null];
+  if(o.name){S.name=o.name;got.push('상품명');}
+  if(o.points.length){S.points=o.points.join('\n');got.push('좋은 점 '+o.points.length+'줄');}
+  if(o.target){S.target=o.target;got.push('대상');}
+  if(o.price){S.price=o.price;got.push('가격');}
+  const inf=o.info.filter(r=>r[0]||r[1]);if(inf.length){S.info=inf.map(r=>[r[0],r[1]]);got.push('정보표 '+inf.length+'줄');}
+  if(o.ship.length){S.ship=o.ship.join('\n');got.push('배송 안내');}
+  ['name','points','target','price','ship'].forEach(k=>$(k).value=S[k]||'');
+  drawInfo();if(inf.length)$('infoRows').closest('details').open=true;
+  render();save();return got;
+}
+function doBulk(){
+  const t=$('bulk').value.trim();if(!t)return toast('붙여 넣을 글이 없어요');
+  const {out}=parseBulk(t);const got=applyBulk(out);
+  const m=$('bulkMsg');
+  if(got.length){m.className='status ok';m.textContent='넣었어요: '+got.join(' · ')+'\n아래 칸이 맞게 들어갔는지 한 번 봐 주세요.';}
+  else{m.className='status err';m.textContent='칸을 못 나눴어요. 「상품명:」「좋은 점」「가격:」처럼 머리말을 붙여 주세요.';}
+}
+$('bulkGo').onclick=doBulk;
+$('bulk').addEventListener('paste',()=>setTimeout(doBulk,0));
 
 bindInputs();render();
 </script>
