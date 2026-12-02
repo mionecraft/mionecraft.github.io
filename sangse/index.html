@@ -283,15 +283,46 @@ function plainPage(){
 function pal(){if(S.theme===0&&S.aiPal)return S.aiPal;return THEMES[S.theme||1];}
 
 /* AI 연출컷이 없는 구역: 원본 사진을 잘라·배경 깔아 대신 씀 */
-const decoCache={};
+const decoCache={};let cutCache={key:null,img:null};
+// 흰(단색) 배경 사진이면 가장자리에서 배경을 지워 상품만 오려 냄 → 네모 상자 안 보이게
+function cutout(im){
+  const key=S.photo.length+':'+S.photo.slice(-40);if(cutCache.key===key)return cutCache.img;
+  const W=im.width,H=im.height,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(im,0,0);
+  let d;try{d=x.getImageData(0,0,W,H);}catch(e){cutCache={key,img:null};return null;}
+  const a=d.data,px=(X,Y)=>(Y*W+X)*4;
+  const cs=[[0,0],[W-1,0],[0,H-1],[W-1,H-1],[W>>1,0],[W>>1,H-1],[0,H>>1],[W-1,H>>1]].map(([X,Y])=>{const i=px(X,Y);return [a[i],a[i+1],a[i+2]];});
+  const bg=[0,1,2].map(k=>cs.reduce((t,c)=>t+c[k],0)/cs.length);
+  const spread=Math.max(...cs.map(c=>Math.abs(c[0]-bg[0])+Math.abs(c[1]-bg[1])+Math.abs(c[2]-bg[2])));
+  if(spread>60){cutCache={key,img:null};return null;} // 배경이 단색이 아니면 오리지 않음
+  const T=48,seen=new Uint8Array(W*H),st=[];
+  const diff=i=>Math.abs(a[i]-bg[0])+Math.abs(a[i+1]-bg[1])+Math.abs(a[i+2]-bg[2]);
+  for(let X=0;X<W;X++){st.push(X,0,X,H-1);}for(let Y=0;Y<H;Y++){st.push(0,Y,W-1,Y);}
+  while(st.length){const Y=st.pop(),X=st.pop();if(X<0||Y<0||X>=W||Y>=H)continue;const k=Y*W+X;if(seen[k])continue;seen[k]=1;const i=k*4;const df=diff(i);if(df>T)continue;
+    a[i+3]=df<T*0.5?0:Math.round(255*(df-T*0.5)/(T*0.5));st.push(X+1,Y,X-1,Y,X,Y+1,X,Y-1);}
+  x.putImageData(d,0,0);
+  // 오린 부분만 남기도록 여백 잘라내기
+  let x0=W,y0=H,x1=0,y1=0;for(let Y=0;Y<H;Y+=2)for(let X=0;X<W;X+=2){if(a[px(X,Y)+3]>30){if(X<x0)x0=X;if(X>x1)x1=X;if(Y<y0)y0=Y;if(Y>y1)y1=Y;}}
+  if(x1<=x0||y1<=y0){cutCache={key,img:null};return null;}
+  const o=document.createElement('canvas');o.width=x1-x0+1;o.height=y1-y0+1;o.getContext('2d').drawImage(c,x0,y0,o.width,o.height,0,0,o.width,o.height);
+  cutCache={key,img:o};return o;
+}
 function decoShot(k){
   if(!S.photo)return null;const P=pal();const key=S.photo.length+'|'+(k%4)+'|'+P.l;if(decoCache[key])return decoCache[key];
   const im=new Image();im.src=S.photo;if(!im.complete){im.onload=()=>render();return S.photo;}
-  const c=document.createElement('canvas');c.width=1000;c.height=800;const x=c.getContext('2d');const v=k%4;
+  const c=document.createElement('canvas');c.width=1000;c.height=800;const x=c.getContext('2d');const v=k%4;const cut=cutout(im);
   const cover=z=>{const s=Math.max(1000/im.width,800/im.height)*z;x.drawImage(im,(1000-im.width*s)/2,(800-im.height*s)/2,im.width*s,im.height*s);};
-  if(v===1)cover(1.8);else if(v===3)cover(1.3);
-  else if(v===2){x.fillStyle=P.l;x.fillRect(0,0,1000,800);x.fillStyle=P.m;x.globalAlpha=.16;x.beginPath();x.arc(500,420,330,0,7);x.fill();x.globalAlpha=1;const s=Math.min(600/im.width,640/im.height);x.drawImage(im,500-im.width*s/2,100+(640-im.height*s)/2,im.width*s,im.height*s);}
-  else cover(1);
+  const place=(src,bx,by,bw,bh,shadow)=>{const s=Math.min(bw/src.width,bh/src.height);const w=src.width*s,h=src.height*s,dx=bx+(bw-w)/2,dy=by+(bh-h)/2;
+    if(shadow){x.save();x.fillStyle='rgba(0,0,0,.13)';x.beginPath();x.ellipse(dx+w/2,dy+h-6,w*0.42,22,0,0,7);x.fill();x.restore();}x.drawImage(src,dx,dy,w,h);};
+  if(cut){ // 배경을 지운 상품을 색 배경 위에
+    if(v===0){x.fillStyle=P.l;x.fillRect(0,0,1000,800);place(cut,230,90,540,620,1);}
+    else if(v===1){const g=x.createLinearGradient(0,0,0,800);g.addColorStop(0,'#ffffff');g.addColorStop(1,P.l);x.fillStyle=g;x.fillRect(0,0,1000,800);x.fillStyle=P.m;x.globalAlpha=.1;x.fillRect(0,560,1000,240);x.globalAlpha=1;place(cut,300,120,400,520,1);}
+    else if(v===2){x.fillStyle=P.l;x.fillRect(0,0,1000,800);x.fillStyle=P.m;x.globalAlpha=.16;x.beginPath();x.arc(500,410,320,0,7);x.fill();x.globalAlpha=1;place(cut,260,120,480,580,1);}
+    else{x.fillStyle=P.d;x.fillRect(0,0,1000,800);x.fillStyle=P.m;x.globalAlpha=.25;x.beginPath();x.arc(500,800,520,0,7);x.fill();x.globalAlpha=1;place(cut,280,110,440,600,1);}
+  }else{
+    if(v===1)cover(1.8);else if(v===3)cover(1.3);
+    else if(v===2){x.fillStyle=P.l;x.fillRect(0,0,1000,800);x.save();const s=Math.min(600/im.width,640/im.height);const w=im.width*s,h=im.height*s;x.beginPath();x.roundRect?x.roundRect(500-w/2,80+(640-h)/2,w,h,28):x.rect(500-w/2,80+(640-h)/2,w,h);x.clip();x.drawImage(im,500-w/2,80+(640-h)/2,w,h);x.restore();}
+    else cover(1);
+  }
   return decoCache[key]=c.toDataURL('image/jpeg',0.88);
 }
 function imgOf(s,i){if(s.img)return s.img;
