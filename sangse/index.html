@@ -133,7 +133,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
 <body>
 <header>
   <div style="font-size:26px">🛍️</div>
-  <div><h1>사진 한 장 상세페이지</h1><div class="sub">사진 + 장점 → 연출컷·문구·디자인까지, 쇼핑몰 규격으로 저장 · <b style="color:#FFD23F">판 12.02-d</b></div></div>
+  <div><h1>사진 한 장 상세페이지</h1><div class="sub">사진 + 장점 → 연출컷·문구·디자인까지, 쇼핑몰 규격으로 저장 · <b style="color:#FFD23F">판 12.02-e</b></div></div>
 </header>
 
 <div class="app">
@@ -148,6 +148,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <div class="hint">상품명·좋은 점은 비워 둬도 돼요 — AI가 사진(목록 캡처면 옆 글자)을 보고 채워요. 칸에 적어 두면 그걸 우선 써요.</div>
     <div id="bList" class="blist"></div>
     <div id="bCtl" style="display:none">
+      <button class="btn ghost" id="bSharp" style="font-size:13px;padding:9px;margin-bottom:6px">✨ 흐린 사진 지금 전부 선명하게 (목록에서 바로 확인)</button>
       <label style="display:flex;align-items:center;gap:6px;color:var(--navy);font-size:13px"><input type="checkbox" id="bEnh"> 흐린·작은 사진은 먼저 AI로 선명하게 (가로세로 700px 미만)</label>
       <label>속도</label><div class="seg" id="spd"><button data-f="0">🎨 품질 우선</button><button data-f="1">⚡ 빠르게 (가벼운 그림 모델 · 3개씩 동시)</button></div>
       <label>동시에 몇 개씩</label><div class="seg" id="bC"><button data-c="1">1개씩 (안정)</button><button data-c="2">2개씩</button><button data-c="3">3개씩</button></div>
@@ -604,6 +605,7 @@ function bindBatch(){
   if(S.bEnh==null)S.bEnh=true;$('bEnh').checked=S.bEnh;$('bEnh').onchange=e=>{S.bEnh=e.target.checked;save();};
   const ds=()=>[...$('spd').children].forEach(c=>c.classList.toggle('on',+c.dataset.f===(S.fast?1:0)));ds();$('spd').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.fast=b.dataset.f==='1';ds();save();};
   if(!S.bC)S.bC=1;const dc=()=>[...$('bC').children].forEach(c=>c.classList.toggle('on',+c.dataset.c===S.bC));dc();$('bC').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.bC=+b.dataset.c;dc();save();};
+  $('bSharp').onclick=sharpAll;
   $('bGo').onclick=runBatch;$('bZip').onclick=zipBatch;
   $('bClear').onclick=()=>{if(!confirm('대량 목록을 모두 지울까요?'))return;S.batch=[];S.cur=null;drawBatch();save();};
   drawBatch();
@@ -614,10 +616,11 @@ function drawBatch(){
     <input type="text" data-b="${i}" data-k="name" value="${esc(it.name)}" placeholder="상품명 (비우면 AI가 채움)">
     <textarea data-b="${i}" data-k="points" placeholder="좋은 점 (비우면 AI가 사진 보고 채움)">${esc(it.points)}</textarea>
     <div class="st ${it.page?'ok':(it.st&&it.st.startsWith('실패')?'err':'')}">${i+1}. ${it.st||(it.page?'완성':'대기')}</div></div>
-    <div class="b"><button data-open="${i}">${RUN?'보기':'열기'}</button><button data-del="${i}">빼기</button></div></div>`).join('');
+    <div class="b"><button data-open="${i}">${RUN?'보기':'열기'}</button>${it.orig&&it.orig!==it.photo?`<button data-rev="${i}">되돌리기</button>`:''}<button data-del="${i}">빼기</button></div></div>`).join('');
   $('bList').oninput=e=>{const t=e.target;if(t.dataset.b==null)return;S.batch[+t.dataset.b][t.dataset.k]=t.value;if(S.cur===+t.dataset.b){S[t.dataset.k]=t.value;$(t.dataset.k).value=t.value;}save();};
   $('bList').onclick=e=>{const o=e.target.dataset.open,d=e.target.dataset.del;
     if(o!=null){if(RUN){const it=S.batch[+o];if(!it.page)return toast('아직 안 만들어졌어요');viewItem(+o);toast('만드는 중이라 보기만 돼요. 다 끝나면 고칠 수 있어요');}else{$('page').style.pointerEvents='';VIEW=null;openItem(+o);}}
+    const rv=e.target.dataset.rev;if(rv!=null&&!RUN){const it=S.batch[+rv];it.photo=it.orig;it.sharp=false;it.st='원본 사진으로 되돌림';drawBatch();save();return;}
     if(d!=null){const i=+d;S.batch.splice(i,1);if(S.cur===i)S.cur=null;else if(S.cur>i)S.cur--;drawBatch();save();}};
 }
 // 대량 목록의 상품을 아래 편집기로 불러오기
@@ -653,10 +656,10 @@ async function runBatch(){
   const jobs=T.map((it,i)=>async()=>{
     const m=x=>{it.st=x.replace(/<[^>]+>/g,'');drawBatch();};
     try{
-      if(S.key&&S.bEnh&&(it.small||(await imgSize(it.photo))<700)){m('✨ 사진 선명하게…');try{it.orig=it.orig||it.photo;it.photo=await enhancePhoto(it.photo);}catch(e){}}
+      if(S.key&&S.bEnh&&!it.sharp&&(it.small||(await imgSize(it.photo))<700)){m('✨ 사진 선명하게…');try{it.orig=it.orig||it.photo;it.photo=await enhancePhoto(it.photo);it.sharp=true;drawBatch();}catch(e){it.enhErr=e.message;}}
       if(S.key){await generate(S.bN>0,S.bN,m,it);}
       else{if(!(it.name||'').trim()||!pts(it).length)throw new Error('상품명·좋은 점이 비어 있어요 (AI 없이는 적어야 해요)');const keep={name:S.name,points:S.points,target:S.target,info:S.info};Object.assign(S,{name:it.name,points:it.points,target:it.target||'',info:it.info});it.page=plainPage();Object.assign(S,keep);}
-      it.st='완성';ok++;
+      it.st=it.enhErr?'완성 (사진 선명하게는 실패)':'완성';ok++;
     }catch(e){it.st='실패: '+e.message;bad++;}
     done++;prog();save();drawBatch();drawGallery(true);
   });
@@ -668,6 +671,17 @@ async function runBatch(){
   const first=B.findIndex(x=>x.page);if(first>=0){S.cur=null;openItem(first);}
   drawGallery(true);
   $('bMsg').className='status '+(bad?'err':'ok');$('bMsg').textContent=`${ok}개 완성`+(bad?` · ${bad}개 실패(목록에 이유)`:'')+` · ${Math.round((Date.now()-t0)/1000)}초\n「한눈에 보기」에서 누르면 아래에서 고칠 수 있어요. 「전부 저장」으로 한 번에 받으세요.`;
+}
+async function sharpAll(){
+  if(!S.key){$('keyBox').open=true;return toast('AI 키가 필요해요');}if(RUN)return toast('만드는 중에는 못 해요');
+  const B=S.batch,T=[];for(const it of B){if(it.sharp)continue;if(it.small||(await imgSize(it.photo))<700)T.push(it);}
+  if(!T.length)return toast('선명하게 할 흐린 사진이 없어요');
+  RUN=true;$('bSharp').disabled=true;let ok=0,bad=0;
+  for(const [k,it] of T.entries()){it.st=`✨ 선명하게 하는 중… (${k+1}/${T.length})`;drawBatch();
+    try{it.orig=it.orig||it.photo;it.photo=await enhancePhoto(it.photo);it.sharp=true;it.small=false;it.st='✨ 선명하게 됨';ok++;}catch(e){it.st='선명하게 실패: '+e.message;bad++;}
+    drawBatch();save();}
+  RUN=false;$('bSharp').disabled=false;drawBatch();
+  $('bMsg').className='status '+(bad?'err':'ok');$('bMsg').textContent=`사진 ${ok}장 선명하게 했어요`+(bad?` · ${bad}장 실패(목록에 이유)`:'')+'\n목록 사진을 보고 모양이 바뀐 게 있으면 그 줄 「되돌리기」를 누르세요.';
 }
 async function zipBatch(){
   const B=S.batch;if(!B.some(x=>x.page))return toast('먼저 「전부 만들기」를 눌러 주세요');
