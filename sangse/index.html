@@ -475,6 +475,7 @@ async function aiPlan(X=S){
 
 [절대 금지]
 - 사진과 아래 정보에 없는 사실(숫자, 용량, 시간, 기능, 소재, 인증, 수상, 판매량, 원산지, 효능)을 지어내지 마. 모르면 감성·사용 장면으로 표현해.
+- 특히 설치 방법(배수관·전원만 꽂으면·벽걸이·공구 없이), 소음, 전기요금·전력, 작동 시간, 세척·관리 방법, 안전 기능은 아래 정보에 적혀 있을 때만 써. '~걱정 없이', '~만 하면 끝' 같은 약속 문장도 근거가 있을 때만.
 - 고객 후기·리뷰·별점 문장을 만들지 마.
 
 [사진 연출 scene] hero, pain, feature, split, overlay, close 구역마다 scene(영어 1~2문장).
@@ -560,7 +561,7 @@ const SHOTS=[
  'several units or color variations arranged together, clean studio backdrop',
  'side angle at eye level on a minimal pedestal with strong soft shadow, gallery style'];
 const MODEL_SHOTS=['a Korean model naturally holding or wearing the product, upper body, product at true real-world scale','a Korean model using the product in a real daily situation, candid moment, product at true scale','the product on a table in the foreground with a Korean model softly blurred in the background'];
-function sceneFor(desc,k){if(S.model&&k%2===1)return `${desc}\nShot type for this photo: ${MODEL_SHOTS[(k>>1)%3]}. This photo must look clearly different from the other photos — different background, angle, distance and lighting.`;return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting.`;}
+function sceneFor(desc,k){if(S.model&&k%2===1)return `${desc}\nShot type for this photo: ${MODEL_SHOTS[(k>>1)%3]}. This photo must look clearly different from the other photos — different background, angle, distance and lighting.`;return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting. Show exactly ONE unit of the product unless the scene explicitly says several; never duplicate, clone or cut it in half.`;}
 // 지금 편집 중인 상품(S)으로 상세페이지 만들기 — 한 개·대량 둘 다 이걸 씀
 async function generate(withImg,nimg,msg,X=S){
   msg('✍️ 구성·문구 짜는 중…');
