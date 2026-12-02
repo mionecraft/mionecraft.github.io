@@ -187,7 +187,7 @@ async function gem(models,body,ms){let last='',timedOut=0;
     if(!r){last='응답 시간 초과';timedOut=1;continue;}
     const j=await r.json().catch(()=>({}));if(r.ok)return j;last=(j.error&&j.error.message)||('HTTP '+r.status);
     if(r.status===404||/not found|not supported|is not available/i.test(last))continue;
-    if(/API key/i.test(last))throw new Error('API 키가 맞지 않아요.');if(r.status===429)throw new Error('사용 한도에 걸렸어요(429). 잠시 뒤 다시 해 주세요.');throw new Error(last);}
+    if(/prepay|credits are depleted|billing/i.test(last))throw new Error('구글 AI 충전금이 다 떨어졌어요. aistudio.google.com → 프로젝트 → 결제(Billing)에서 충전한 뒤 다시 눌러 주세요. 완성된 건 그대로 남아 있어요.');if(/API key/i.test(last))throw new Error('API 키가 맞지 않아요.');if(r.status===429)throw new Error('사용 한도에 걸렸어요(429). 잠시 뒤 다시 해 주세요.');throw new Error(last);}
   if(timedOut)throw new Error('AI가 오래 답을 안 해요. 잠시 뒤 다시 해 보세요.');throw new Error('쓸 수 있는 모델을 못 찾았어요: '+last);}
 const jtext=j=>j.candidates[0].content.parts.map(p=>p.text||'').join('');
 const b64=d=>d.split(',')[1];const mime=d=>d.slice(5,d.indexOf(';'));
@@ -285,7 +285,7 @@ async function omniCall(body){
   let r,j,last='';
   for(let t=0;t<3;t++){try{r=await tfetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':V.key},body:JSON.stringify(body)},420000);}catch(e){if(e.timeout)throw new Error('영상이 7분 넘게 안 나왔어요. 잠시 뒤 이 장면만 다시 해 주세요');if(t===2)throw new Error(NETMSG);await new Promise(z=>setTimeout(z,3000));continue;}
     j=await r.json().catch(()=>({}));if(r.status===503||r.status===500||r.status===429){last=(j.error&&j.error.message)||r.status;await new Promise(z=>setTimeout(z,5000*(t+1)));continue;}break;}
-  if(!r.ok){const m=(j&&j.error&&j.error.message)||('HTTP '+r.status);const e=new Error(m);e.status=r.status;throw e;}
+  if(!r.ok){const m=(j&&j.error&&j.error.message)||('HTTP '+r.status);if(/prepay|credits are depleted|billing/i.test(m))throw new Error('구글 AI 충전금이 다 떨어졌어요. aistudio.google.com → 결제(Billing)에서 충전한 뒤 다시 눌러 주세요. 완성된 영상은 그대로 남아 있어요.');const e=new Error(m);e.status=r.status;throw e;}
   // 끝나지 않은 상태로 오면 기다렸다 다시 확인
   for(let k=0;k<70&&j&&j.id&&j.status&&!/complete/i.test(j.status);k++){if(/fail|cancel/i.test(j.status))throw new Error('영상 만들기 실패: '+j.status);
     await new Promise(z=>setTimeout(z,5000));const g=await tfetch(url+'/'+encodeURIComponent(j.id),{headers:{'x-goog-api-key':V.key}},60000);j=await g.json().catch(()=>j);}
