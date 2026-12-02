@@ -433,6 +433,7 @@ async function aiPlan(){
 - 이 상품을 그대로 둔 채 찍은 실제 같은 광고 사진 장면. 구역마다 모두 다른 장면: 생활 공간에 놓인 모습, 손으로 쓰는 모습(얼굴 안 나옴), 가까이 찍은 질감, 여러 개 배치, 쓰는 상황, 분위기 컷 등. 그 구역 문구와 어울리게.
 - 구역마다 ref(정수)에 그 장면의 바탕이 될 사진 번호를 넣어. 뒷면·버튼 설명이면 뒷면 사진, 색 이야기면 색상별 사진, 질감이면 디테일 사진, 구성 이야기면 구성품 사진. 맞는 게 없으면 1.
 - 추가 사진에 보이는 사실(색 개수, 구성, 뒷면 모양)은 문구에 써도 되지만, 안 보이는 건 지어내지 마.
+- scene은 상품의 실제 크기·용도에 맞는 장면만. 상품이 들어갈 수 없는 곳(큰 주전자를 차 컵홀더 등)에 두지 마. 사진 속 상품과 좋은 점이 서로 안 맞으면 사진을 기준으로 해.
 - pain의 scene은 그 불편을 겪는 어두운 분위기 장면(상품 없어도 됨, 얼굴 안 보이게).
 - 음식이면 담음새·조리 장면, 옷이면 착용 장면(얼굴 제외), 전자기기면 책상·생활 장면처럼 상품 종류에 맞게.
 
@@ -468,10 +469,11 @@ ${pts().map(p=>'- '+p).join('\n')}
   return plan;
 }
 function ratioOf(s){if(s.type==='split'||s.type==='pain'||(s.type==='hero'&&s.variant==='overlay'))return '3:4';if(s.type==='overlay')return '4:5';if(s.type==='hero'||s.type==='close')return '1:1';return '4:3';}
+function sizeHint(){const r=facts().find(r=>/크기|사이즈|용량|치수|높이|규격/.test(r[0]));return r?` (real size: ${r[1]})`:'';}
 async function aiScene(desc,ratio,ref){
   const A=allPhotos();const base=A[(ref>=1&&A[ref-1])?ref-1:0];
   const refs=base.src===S.photo?[A[0]]:[A[0],base];
-  const prompt=`Use the exact product from the attached photo${refs.length>1?'s (photo 1 = main front view, photo 2 = '+base.kind+' — build this scene mainly from photo 2)':''}. Keep the product itself identical: same shape, proportions, colors, materials, printed text and logo — do not redesign it. Do not add any text, letters, captions or watermark. ${S.model?'If a person appears, they must be a fictional AI-generated adult model (not a real or famous person), natural and tasteful.':'No visible human faces.'} Photorealistic high-end Korean e-commerce advertising photo, natural soft light, shallow depth of field. Scene: ${desc}`;
+  const prompt=`Use the exact product from the attached photo${refs.length>1?'s (photo 1 = main front view, photo 2 = '+base.kind+' — build this scene mainly from photo 2)':''}. Keep the product itself identical: same shape, proportions, colors, materials, printed text and logo — do not redesign it. Do not add any text, letters, captions or watermark. ${S.model?'If a person appears, they must be a fictional AI-generated adult model (not a real or famous person), natural and tasteful.':'No visible human faces.'} Keep the product at its TRUE real-world size and scale relative to the surroundings${sizeHint()} — never enlarge or shrink it, never place it where it would not physically fit. Prefer scenes without hands; if hands appear, they must be anatomically correct (two hands max, five fingers each, natural grip). Nothing distorted, melted or uncanny. Photorealistic high-end Korean e-commerce advertising photo, natural soft light, shallow depth of field. Scene: ${desc}`;
   const body=r=>({contents:[{parts:[{text:prompt}].concat(refs.map(p=>({inline_data:{mime_type:mime(p.src),data:b64(p.src)}})))}],generationConfig:r?{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:r}}:{responseModalities:['TEXT','IMAGE']}});
   const M=S.mImg?[S.mImg]:IMG_MODELS;let j;
   try{j=await gem(M,body(ratio));}catch(e){if(/imageConfig|aspect/i.test(e.message))j=await gem(M,body(null));else throw e;}
@@ -491,13 +493,13 @@ function check(needKey){
 const SHOTS=[
  'wide shot in a bright, styled home interior, product as the hero on a table',
  'extreme close-up macro of the material and surface texture, very shallow depth of field',
- 'held in a hand while actually being used (hand only, no face), real-life action',
+ 'placed on a real surface where it is naturally used (kitchen counter, dining table, desk), no hands',
  'top-down flat lay on a colored surface with a few related props',
- 'outdoor or on-the-go situation that matches the copy (street, car, office desk, park)',
+ 'placed in the environment that matches the copy, standing on its own, no people',
  'moody warm evening ambient light, cozy atmosphere',
  'several units or color variations arranged together, clean studio backdrop',
  'side angle at eye level on a minimal pedestal with strong soft shadow, gallery style'];
-const MODEL_SHOTS=['a Korean model holding or wearing the product, upper body, natural lifestyle setting','a Korean model using the product in a real daily situation, candid moment','close-up of the model\'s hands with the product, face softly out of frame'];
+const MODEL_SHOTS=['a Korean model naturally holding or wearing the product, upper body, product at true real-world scale','a Korean model using the product in a real daily situation, candid moment, product at true scale','the product on a table in the foreground with a Korean model softly blurred in the background'];
 function sceneFor(desc,k){if(S.model&&k%2===1)return `${desc}\nShot type for this photo: ${MODEL_SHOTS[(k>>1)%3]}. This photo must look clearly different from the other photos — different background, angle, distance and lighting.`;return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting.`;}
 async function runAI(withImg){
   if(!check(true))return;const t0=Date.now();
