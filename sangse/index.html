@@ -380,7 +380,7 @@ $('page').addEventListener('click',async e=>{
     if(a==='up'&&i>0)[A[i-1],A[i]]=[A[i],A[i-1]];
     if(a==='down'&&i<A.length-1)[A[i+1],A[i]]=[A[i],A[i+1]];
     if(a==='del')A.splice(i,1);
-    if(a==='regen'){busy(true,'🖼️ 이 사진 다시 만드는 중…');try{A[i].img=await aiScene(A[i].scene||'clean bright lifestyle product shot',ratioOf(A[i]),A[i].ref);}catch(er){status('실패: '+er.message,'err');}busy(false);}
+    if(a==='regen'){busy(true,'🖼️ 이 사진 다시 만드는 중…');try{A[i].img=await aiScene(sceneFor(A[i].scene||'lifestyle product shot',Math.floor(Math.random()*8)),ratioOf(A[i]),A[i].ref);}catch(er){status('실패: '+er.message,'err');}busy(false);}
     render();save();return;}
   const sw=e.target.closest('.swap');if(sw&&!e.target.closest('[contenteditable]')){$('swapFile').dataset.i=sw.dataset.i;$('swapFile').click();}
 });
@@ -441,9 +441,9 @@ async function aiPlan(){
 ${pts().map(p=>'- '+p).join('\n')}
 판매 대상: ${S.target||'(없음)'}
 사실 정보: ${facts().map(r=>r[0]+': '+r[1]).join(' / ')||'(없음)'}`;
-  const STR={type:'STRING'},ITEM={type:'OBJECT',properties:{title:STR,desc:STR},required:['title']},SIDE={type:'OBJECT',properties:{title:STR,items:{type:'ARRAY',items:STR}}};
+  const STR={type:'STRING'},ITEM={type:'OBJECT',properties:{title:STR,desc:STR},required:['title']},SIDE={type:'OBJECT',properties:{title:STR,items:{type:'ARRAY',items:STR}},required:['title','items']};
   const schema={type:'OBJECT',properties:{palette:{type:'OBJECT',properties:{m:STR,d:STR,l:STR},required:['m','d','l']},
-    sections:{type:'ARRAY',items:{type:'OBJECT',properties:{type:STR,ref:{type:'INTEGER'},variant:STR,side:STR,kicker:STR,title:STR,sub:STR,scene:STR,items:{type:'ARRAY',items:ITEM},left:SIDE,right:SIDE,rows:{type:'ARRAY',items:{type:'OBJECT',properties:{k:STR,v:STR}}}},required:['type','title']}}},required:['palette','sections']};
+    sections:{type:'ARRAY',items:{type:'OBJECT',properties:{type:STR,ref:{type:'INTEGER'},variant:STR,side:STR,kicker:STR,title:STR,sub:STR,scene:STR,items:{type:'ARRAY',items:ITEM},left:SIDE,right:SIDE,rows:{type:'ARRAY',items:{type:'OBJECT',properties:{k:STR,v:STR}}}},required:['type','title','scene']}}},required:['palette','sections']};
   const parts=[{text:prompt}];allPhotos().forEach(p=>parts.push({inline_data:{mime_type:mime(p.src),data:b64(p.src)}}));
   const j=await gem(S.mText?[S.mText]:TEXT_MODELS,{contents:[{parts}],generationConfig:{responseMimeType:'application/json',responseSchema:schema,temperature:0.9}});
   const txt=(j.candidates&&j.candidates[0].content.parts.map(p=>p.text||'').join(''))||'';
@@ -451,6 +451,13 @@ ${pts().map(p=>'- '+p).join('\n')}
   const ok=['hero','pain','compare','feature','split','overlay','checklist','spec','reco','close'];
   plan.sections=(plan.sections||[]).filter(s=>ok.includes(s.type));
   if(!plan.sections.length||plan.sections[0].type!=='hero')plan.sections.unshift({type:'hero',variant:'top',title:S.name,sub:pts()[0]||'',scene:'bright lifestyle hero shot of the product'});
+  // 비교 카드가 비면 채우거나 빼기
+  plan.sections=plan.sections.filter(s=>{if(s.type!=='compare')return true;
+    const ok=c=>c&&c.title&&(c.items||[]).filter(Boolean).length;
+    if(ok(s.left)&&ok(s.right))return true;
+    const its=(s.items||[]).map(x=>x.title||x).filter(Boolean);
+    if(its.length>=2){s.left={title:'일반 제품',items:[]};s.right={title:S.name,items:its.slice(0,3)};return false;}
+    return false;});
   // 정보표는 은우님이 적은 사실로만 (AI가 지어낸 값 방지)
   plan.sections.forEach(s=>{if(s.type==='spec')s.rows=facts().map(r=>({k:r[0],v:r[1]}));});
   plan.sections=plan.sections.filter(s=>s.type!=='spec'||s.rows.length);
@@ -466,7 +473,7 @@ async function aiScene(desc,ratio,ref){
   const body=r=>({contents:[{parts:[{text:prompt}].concat(refs.map(p=>({inline_data:{mime_type:mime(p.src),data:b64(p.src)}})))}],generationConfig:r?{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:r}}:{responseModalities:['TEXT','IMAGE']}});
   const M=S.mImg?[S.mImg]:IMG_MODELS;let j;
   try{j=await gem(M,body(ratio));}catch(e){if(/imageConfig|aspect/i.test(e.message))j=await gem(M,body(null));else throw e;}
-  const p=((j.candidates&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).find(x=>x.inlineData||x.inline_data);
+  const p=((j.candidates&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).filter(x=>(x.inlineData||x.inline_data)&&!x.thought).pop();
   if(!p)throw new Error('이미지가 안 나왔어요');const d=p.inlineData||p.inline_data;
   return await shrinkData(`data:${d.mimeType||d.mime_type};base64,${d.data}`,1200);
 }
@@ -479,6 +486,16 @@ function check(needKey){
   if(needKey&&!S.key){status('AI를 쓰려면 아래 「AI 설정」에 제미나이 API 키를 넣어 주세요.\n키 없이 하려면 「AI 없이 바로」를 누르세요.','err');$('keyBox').open=true;return false;}
   return true;
 }
+const SHOTS=[
+ 'wide shot in a bright, styled home interior, product as the hero on a table',
+ 'extreme close-up macro of the material and surface texture, very shallow depth of field',
+ 'held in a hand while actually being used (hand only, no face), real-life action',
+ 'top-down flat lay on a colored surface with a few related props',
+ 'outdoor or on-the-go situation that matches the copy (street, car, office desk, park)',
+ 'moody warm evening ambient light, cozy atmosphere',
+ 'several units or color variations arranged together, clean studio backdrop',
+ 'side angle at eye level on a minimal pedestal with strong soft shadow, gallery style'];
+function sceneFor(desc,k){return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting.`;}
 async function runAI(withImg){
   if(!check(true))return;const t0=Date.now();
   try{
@@ -488,14 +505,15 @@ async function runAI(withImg){
     S.page={sections:plan.sections};render();save();
     let made=0,fails=0;
     if(withImg&&S.nimg>0){
-      const want=S.page.sections.map((s,i)=>i).filter(i=>IMG_TYPES[S.page.sections[i].type]&&S.page.sections[i].scene).slice(0,S.nimg);
+      S.page.sections.forEach(x=>{if(IMG_TYPES[x.type]&&!x.scene)x.scene='Advertising photo that illustrates this Korean headline: "'+(x.title||'').replace(/\n/g,' ')+'" — '+(x.sub||'');});
+      const want=S.page.sections.map((s,i)=>i).filter(i=>IMG_TYPES[S.page.sections[i].type]).slice(0,S.nimg);
       const msg=d=>busy(true,`🖼️ 연출컷 만드는 중… (${d}/${want.length})<br><small>보통 1~2분</small>`);msg(0);
-      const res=await pool(want.map(i=>()=>aiScene(S.page.sections[i].scene,ratioOf(S.page.sections[i]),S.page.sections[i].ref)),3,msg);
-      res.forEach((r,k)=>{const s=S.page.sections[want[k]];if(r.ok){s.img=r.v;made++;}else fails++;});
+      const res=await pool(want.map(i=>()=>aiScene(S.page.sections[i].type==='pain'?S.page.sections[i].scene:sceneFor(S.page.sections[i].scene,want.indexOf(i)),ratioOf(S.page.sections[i]),S.page.sections[i].ref)),3,msg);
+      let why='';res.forEach((r,k)=>{const s=S.page.sections[want[k]];if(r.ok){s.img=r.v;made++;}else{fails++;why=r.e.message;}});
       if(want.length&&!made)throw new Error('연출컷을 하나도 못 만들었어요: '+res[0].e.message);
     }
     render();save();
-    status(`완성! ${Math.round((Date.now()-t0)/1000)}초 · 구역 ${S.page.sections.length}개`+(withImg?` · 연출컷 ${made}장`:'')+(fails?`\n연출컷 ${fails}장은 실패해서 원본 사진으로 넣었어요(구역에 마우스 올려 ↻ 다시 만들기).`:'')+'\nAI 문구는 꼭 읽어 보고 사실과 다른 곳을 고쳐 주세요.','ok');
+    status(`완성! ${Math.round((Date.now()-t0)/1000)}초 · 구역 ${S.page.sections.length}개`+(withImg?` · 연출컷 ${made}장`:'')+(fails?`\n연출컷 ${fails}장은 실패해서 원본 사진으로 넣었어요(구역에 마우스 올려 ↻ 다시 만들기). 이유: ${why}`:'')+'\nAI 문구는 꼭 읽어 보고 사실과 다른 곳을 고쳐 주세요.','ok');
   }catch(e){status('실패: '+e.message,'err');}
   finally{busy(false);}
 }
