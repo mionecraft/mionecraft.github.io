@@ -554,7 +554,7 @@ async function runAI(withImg){
   finally{busy(false);}
 }
 /* ===================== 대량 ===================== */
-const BN=[0,2,3,4];
+const BN=[0,2,3,4,6,8];
 function bindBatch(){
   if(!S.batch)S.batch=[];if(S.bN==null)S.bN=3;
   $('bPhotos').onclick=()=>$('bFiles').click();
