@@ -98,6 +98,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <label>그림체</label><div class="seg" id="style"></div>
     <label>화면 비율</label><div class="seg" id="ratio"></div>
     <label style="display:flex;gap:6px;align-items:center;color:var(--ink);font-size:13px"><input type="checkbox" id="ko"> 한국어 번역 자막 같이 넣기</label>
+    <label style="display:flex;gap:6px;align-items:center;color:var(--ink);font-size:13px"><input type="checkbox" id="qa"> 다 그린 뒤 AI가 검사 (팔다리 개수·생김새 이상하면 한 번 다시 그림)</label>
     <label>작가 이름 (마지막 장 · 비우면 안 넣음)</label><input type="text" id="author" placeholder="예) Seyeon">
     <button class="btn hot" id="goAll" style="margin-top:12px">✨ 전부 만들기</button>
     <div class="status" id="msg"></div>
@@ -177,25 +178,44 @@ async function imgCall(parts,ratio){const body={contents:[{parts}],generationCon
   try{return pickImg(await gem(IMG_MODELS,body));}catch(e){if(/imageConfig|aspect/i.test(e.message)){delete body.generationConfig.imageConfig;return pickImg(await gem(IMG_MODELS,body));}throw e;}}
 async function pool(tasks,n){let i=0;const out=[];async function w(){while(i<tasks.length){const k=i++;try{out[k]={ok:true,v:await tasks[k]()};}catch(e){out[k]={ok:false,e};}}}await Promise.all(Array.from({length:Math.min(n,tasks.length)},w));return out;}
 const styleText=()=>STYLES.find(x=>x[0]===S.style)[2];
-const SAFE='Wholesome children\'s picture book for young kids. No text, letters, words, speech bubbles or watermark in the image.';
+const SAFE='Wholesome children\'s picture book for young kids. No text, letters, words, speech bubbles or watermark in the image. ANATOMY: every character has exactly the correct number of body parts — one head, two eyes, two arms and two legs for upright characters (four legs only for four-legged animals, exactly as on the character sheet); no extra, missing, duplicated or merged limbs, hands, heads or tails; each character appears only once in the picture.';
 
 // 1) 등장인물 설정 그림 → 모든 장면이 이 그림을 보고 같은 얼굴로
 async function makeCharSheet(st){
   return await imgCall([{text:`Character design sheet for a children's picture book "${st.title}". Characters: ${st.chars||'the main characters of the story'}. Show each character standing side by side, full body, front view, on a plain light background, clearly distinct and memorable designs. Style: ${styleText()}. ${SAFE}`}],'16:9').then(u=>shrinkData(u,1200));
 }
-async function makeScene(st,i){
+async function makeScene(st,i,fix){
   const sc=st.scenes[i];
+  const locRef=st.scenes.find((x,k)=>k!==i&&x.loc&&x.loc===sc.loc&&x.img&&x.locFirst);
   const parts=[{text:`Illustration for page ${i+1} of the children's picture book "${st.title}".
-Characters: ${st.chars}. Use the attached character sheet: every character must look EXACTLY like the sheet (same species, colors, outfit, face, proportions) — keep them consistent across all pages.
+Characters: ${st.chars}. Image 1 is the character sheet: every character must look EXACTLY like the sheet (same species, colors, outfit, face, proportions) on every page.
+${sc.locDesc?`Location (${sc.loc}): ${sc.locDesc}`:''}${locRef?`\nImage 2 is an earlier page in the SAME location: keep the same place — same background layout, colors, furniture and props, same time of day — only the camera angle and the characters' actions change.`:''}
 Scene: ${sc.visual}
 Story line on this page (for mood only, do NOT write it in the image): "${sc.text}"
-Style: ${styleText()}. Vertical composition with calm empty space in the lower quarter for a caption. ${SAFE}`}];
+Style: ${styleText()}. Vertical composition with calm empty space in the lower quarter for a caption. ${SAFE}${fix?`\nIMPORTANT FIX from the previous attempt: ${fix}`:''}`}];
   if(st.charSheet)parts.push({inline_data:{mime_type:mime(st.charSheet),data:b64(st.charSheet)}});
+  if(locRef)parts.push({inline_data:{mime_type:mime(locRef.img),data:b64(locRef.img)}});
   return shrinkData(await imgCall(parts,S.ratio),1100);
+}
+async function sceneWithCheck(st,i){
+  let img=await makeScene(st,i);
+  if(S.qa){const r=await checkScene(st,img);if(!r.ok){st.scenes[i].qa='고쳐 그림: '+(r.problem||'');img=await makeScene(st,i,r.problem||'fix anatomy errors');}else st.scenes[i].qa='';}
+  return img;
 }
 async function translate(st){
   const j=await gem(TEXT_MODELS,{contents:[{parts:[{text:`아이 그림책 문장을 초등 저학년이 읽기 쉬운 한국어로 번역해. 순서대로 JSON 배열로만 답해.\n${JSON.stringify(st.scenes.map(s=>s.text))}`}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'ARRAY',items:{type:'STRING'}}}});
   const arr=JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''));st.scenes.forEach((s,i)=>s.ko=arr[i]||'');
+}
+// 장면마다 '어디서'를 정해서 같은 장소는 같은 배경으로
+async function planLocations(st){
+  const j=await gem(TEXT_MODELS,{contents:[{parts:[{text:`Children's picture book "${st.title}". For each scene, give a short location key (same key = same place, reuse keys whenever the story stays in the same place) and, for each distinct key, one sentence describing that place consistently (layout, colors, key props, time of day). Scenes:\n${st.scenes.map((s,i)=>(i+1)+'. '+s.visual).join('\n')}`}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{scenes:{type:'ARRAY',items:{type:'STRING'}},places:{type:'ARRAY',items:{type:'OBJECT',properties:{key:{type:'STRING'},desc:{type:'STRING'}},required:['key','desc']}}},required:['scenes','places']},temperature:0.2}});
+  const o=JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''));const P={};(o.places||[]).forEach(p=>P[p.key]=p.desc);
+  st.scenes.forEach((s,i)=>{s.loc=(o.scenes||[])[i]||('place'+i);s.locDesc=P[s.loc]||'';});
+}
+// 다 그린 그림 검사: 팔다리 개수·등장인물 모습
+async function checkScene(st,img){
+  try{const j=await gem(TEXT_MODELS,{contents:[{parts:[{text:'Inspect this children\'s book illustration very carefully. Problems to look for: any character with extra/missing/duplicated arms, legs, hands, heads, eyes or tails; merged or melted bodies; the same character drawn twice; characters that do not match the character sheet (species, colors, outfit); any text in the image. Reply JSON.'},{inline_data:{mime_type:mime(img),data:b64(img)}},{text:'Character sheet:'},{inline_data:{mime_type:mime(st.charSheet),data:b64(st.charSheet)}}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{ok:{type:'BOOLEAN'},problem:{type:'STRING'}},required:['ok']},temperature:0}});
+    return JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''));}catch(e){return {ok:true};}
 }
 // 노트 사진 → 대본
 async function noteToStory(img){
@@ -213,11 +233,16 @@ async function noteToStory(img){
 async function buildStory(st,redo){
   st.status='🎨 등장인물 그리는 중';draw();
   if(!st.charSheet||redo)st.charSheet=await makeCharSheet(st);
+  if(!st.scenes.every(s=>s.loc)||redo){st.status='🗺️ 장소 정하는 중';draw();try{await planLocations(st);}catch(e){}}
   if(S.ko&&st.scenes.some(s=>!s.ko)){st.status='🌏 번역 중';draw();try{await translate(st);}catch(e){}}
-  let done=0;const todo=st.scenes.map((s,i)=>i).filter(i=>redo||!st.scenes[i].img);
+  const todo=st.scenes.map((s,i)=>i).filter(i=>redo||!st.scenes[i].img);
+  if(redo)st.scenes.forEach(s=>{s.img=null;s.locFirst=false;});
+  // 장소마다 첫 장면을 먼저 그려 배경 기준으로 삼고, 나머지는 그 그림을 보고 그림
+  const seen=new Set(st.scenes.filter(s=>s.img&&s.locFirst).map(s=>s.loc));const first=[],rest=[];
+  todo.forEach(i=>{const l=st.scenes[i].loc;if(l&&!seen.has(l)){seen.add(l);first.push(i);}else rest.push(i);});
+  let done=0,bad=[];const one=i=>async()=>{st.scenes[i]._go=1;draw();try{st.scenes[i].img=await sceneWithCheck(st,i);if(first.includes(i))st.scenes[i].locFirst=true;}finally{st.scenes[i]._go=0;done++;st.status=`🖼️ 장면 ${done}/${todo.length}`;draw();save();}};
   st.status=`🖼️ 장면 0/${todo.length}`;draw();
-  const res=await pool(todo.map(i=>async()=>{st.scenes[i]._go=1;draw();try{st.scenes[i].img=await makeScene(st,i);}finally{st.scenes[i]._go=0;done++;st.status=`🖼️ 장면 ${done}/${todo.length}`;draw();save();}}),3);
-  const bad=res.filter(r=>!r.ok);
+  for(const grp of [first,rest]){const res=await pool(grp.map(one),3);bad=bad.concat(res.filter(r=>!r.ok));}
   st.status=bad.length?`완성 (장면 ${bad.length}개 실패: ${bad[0].e.message})`:'완성';draw();save();
 }
 async function runAll(){
@@ -243,10 +268,10 @@ function drawViewer(){const st=S.stories[S.cur];const V=$('viewer');
   const ar=S.ratio.replace(':','/');
   V.innerHTML=`<div class="vhead"><h2>${esc(st.title)}</h2><button class="btn ghost" id="oneGo" style="width:auto;padding:8px 14px;font-size:13px">↻ 이 이야기만 다시 만들기</button></div>
   ${st.charSheet?`<div class="chars"><img src="${st.charSheet}" id="csImg"><div class="t"><b style="color:var(--ink)">등장인물 설정 그림</b><br>${esc(st.chars)}<br>모든 장면이 이 그림을 보고 같은 생김새로 그려져요. 마음에 안 들면 다시 만들기를 누르세요.<br><button class="btn ghost" id="csRe" style="width:auto;padding:5px 10px;font-size:11px;margin-top:6px">↻ 등장인물만 다시 (장면도 다시 그려야 맞춰져요)</button></div></div>`:''}
-  <div class="scenes">${st.scenes.map((s,i)=>`<div class="sc"><div class="frame" style="aspect-ratio:${ar}">${s.img?`<img src="${s.img}">`:`<div class="ph">${s._go?'🖌️ 그리는 중…':esc(s.visual)}</div>`}<span class="no">${i+1}</span><div class="cap">${esc(s.text)}${S.ko&&s.ko?`<div class="cap ko" style="position:static;background:none;padding:0">${esc(s.ko)}</div>`:''}</div></div>
+  <div class="scenes">${st.scenes.map((s,i)=>`<div class="sc"><div class="frame" style="aspect-ratio:${ar}">${s.img?`<img src="${s.img}">`:`<div class="ph">${s._go?'🖌️ 그리는 중…':esc(s.visual)}</div>`}<span class="no">${i+1}${s.loc?' · '+esc(s.loc):''}</span>${s.qa?`<span class="no" style="left:auto;right:8px;background:#C62828">${esc(s.qa.slice(0,18))}</span>`:''}<div class="cap">${esc(s.text)}${S.ko&&s.ko?`<div class="cap ko" style="position:static;background:none;padding:0">${esc(s.ko)}</div>`:''}</div></div>
     <div class="scb"><textarea data-i="${i}" data-k="text">${esc(s.text)}</textarea><textarea data-i="${i}" data-k="visual" style="font-size:11px;color:var(--mut)">${esc(s.visual)}</textarea><div class="tb"><button data-re="${i}">↻ 이 장면 다시</button></div></div></div>`).join('')}</div>`;
   V.querySelectorAll('textarea').forEach(t=>t.oninput=e=>{st.scenes[+t.dataset.i][t.dataset.k]=t.value;const c=t.closest('.sc').querySelector('.cap');if(t.dataset.k==='text'&&c)c.firstChild.textContent=t.value;save();});
-  V.querySelectorAll('[data-re]').forEach(b=>b.onclick=async()=>{if(!S.key)return toast('AI 키가 필요해요');const i=+b.dataset.re;st.scenes[i]._go=1;draw(true);try{if(!st.charSheet)st.charSheet=await makeCharSheet(st);st.scenes[i].img=await makeScene(st,i);}catch(e){toast('실패: '+e.message);}st.scenes[i]._go=0;draw(true);save();});
+  V.querySelectorAll('[data-re]').forEach(b=>b.onclick=async()=>{if(!S.key)return toast('AI 키가 필요해요');const i=+b.dataset.re;st.scenes[i]._go=1;draw(true);try{if(!st.charSheet)st.charSheet=await makeCharSheet(st);if(!st.scenes.every(s=>s.loc)){try{await planLocations(st);}catch(e){}}st.scenes[i].img=await sceneWithCheck(st,i);}catch(e){toast('실패: '+e.message);}st.scenes[i]._go=0;draw(true);save();});
   const og=$('oneGo');if(og)og.onclick=async()=>{if(!S.key)return toast('AI 키가 필요해요');try{await buildStory(st,true);}catch(e){st.status='실패: '+e.message;draw(true);}};
   const cr=$('csRe');if(cr)cr.onclick=async()=>{busy(true,'🎨 등장인물 다시 그리는 중…');try{st.charSheet=await makeCharSheet(st);}catch(e){toast('실패: '+e.message);}busy(false);draw(true);save();};
 }
@@ -314,6 +339,7 @@ function bind(){
   $('style').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.style=b.dataset.v;[...$('style').children].forEach(c=>c.classList.toggle('on',c.dataset.v===S.style));save();toast('그림체는 새로 그리는 장면부터 적용돼요');};
   $('ratio').innerHTML=RATIOS.map(s=>`<button data-v="${s[0]}" class="${s[0]===S.ratio?'on':''}">${s[1]}</button>`).join('');
   $('ratio').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.ratio=b.dataset.v;[...$('ratio').children].forEach(c=>c.classList.toggle('on',c.dataset.v===S.ratio));draw(true);save();};
+  if(S.qa==null)S.qa=true;$('qa').checked=S.qa;$('qa').onchange=e=>{S.qa=e.target.checked;save();};
   $('ko').checked=S.ko;$('ko').onchange=e=>{S.ko=e.target.checked;draw(true);save();};
   $('author').value=S.author||'';$('author').oninput=e=>{S.author=e.target.value.trim();save();};
   $('key').value=S.key||'';$('key').oninput=e=>{S.key=e.target.value.trim();save();};
