@@ -120,6 +120,8 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <button class="btn ghost" id="dlAll" style="margin-top:8px">📦 전체 이야기 장면 그림 (ZIP)</button>
     <div class="hint">영상은 장면마다 6초씩 천천히 확대되며 자막이 나와요(소리 없음). 실제 길이만큼 녹화해서 이야기 하나에 약 50초 걸려요.</div>
     <div class="status" id="vidMsg"></div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" id="bkOut" style="font-size:13px;padding:9px">📤 작업 통째로 내보내기</button><button class="btn ghost" id="bkIn" style="font-size:13px;padding:9px">📥 불러오기</button></div><input type="file" id="bkFile" accept=".json,application/json" style="display:none">
+    <div class="hint">다른 PC·휴대폰으로 옮길 때 써요. API 키는 파일에 안 들어가요.</div>
   </div>
 </div>
 
@@ -383,7 +385,11 @@ function bind(){
 (async()=>{await IDB.open();const j=await IDB.get('S');if(j){try{S=Object.assign(S,JSON.parse(j));S.stories.forEach(st=>st.scenes.forEach(s=>s._go=0));}catch(e){}}
   if(!S.key){try{S.key=localStorage.getItem('story_key')||'';}catch(e){}}
   if(!S.key){try{const a=JSON.parse(localStorage.getItem('sangse_v2')||'{}');if(a.key)S.key=a.key;}catch(e){}}
-  bind();draw(true);})();
+  bind();draw(true);
+  $('bkOut').onclick=()=>{const d=Object.assign({},S,{key:'',_app:'story'});const t=new Date();const ds=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;dlBlob(new Blob([JSON.stringify(d)],{type:'application/json'}),`이야기 공장 백업 ${ds}.json`);toast('백업 파일을 저장했어요 (이야기 '+S.stories.length+'편)');};
+  $('bkIn').onclick=()=>$('bkFile').click();
+  $('bkFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const d=JSON.parse(await f.text());if(d._app!=='story')throw new Error('이야기 공장 백업 파일이 아니에요');if(!confirm(`이 백업으로 바꿀까요? (이야기 ${(d.stories||[]).length}편 · 지금 작업은 사라져요)`))return;const k=S.key;S=Object.assign(S,d);S.key=k;IDB.put('S',JSON.stringify(S));setTimeout(()=>location.reload(),400);}catch(er){toast('불러오기 실패: '+er.message);}};
+})();
 </script>
 </body>
 </html>
