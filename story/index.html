@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <link href="https://fonts.googleapis.com/css2?family=Jua&family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <style>
 :root{--ink:#2B2350;--hot:#FF7A59;--sun:#FFB547;--bg:#FFF8EC;--line:#E8DFCF;--mut:#7A7290}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -111,8 +112,11 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
 
   <div class="card">
     <h2>💾 저장</h2>
-    <button class="btn ink" id="dlPng">이 이야기 장면 그림 저장 (ZIP)</button>
-    <button class="btn ghost" id="dlVid" style="margin-top:8px">🎬 이 이야기 쇼츠 영상 만들기</button>
+    <button class="btn hot" id="dlBook">📖 이 이야기 그림책 PDF (인쇄용)</button>
+    <button class="btn ghost" id="dlBooks" style="margin-top:8px">📚 전체 이야기 그림책 PDF (ZIP)</button>
+    <div class="hint">표지 → 장면마다 그림 위·글 아래 → 마지막 장(작가 이름) 순서예요. 3:4 세로 판형이라 A4에 인쇄하거나 POD 인쇄소에 바로 넘길 수 있어요.</div>
+    <button class="btn ink" id="dlPng" style="margin-top:10px">이 이야기 장면 그림 저장 (ZIP)</button>
+    <button class="btn ghost" id="dlVid" style="margin-top:8px;font-size:12px;padding:8px">🎬 (참고용) 그림 넘김 영상</button>
     <button class="btn ghost" id="dlAll" style="margin-top:8px">📦 전체 이야기 장면 그림 (ZIP)</button>
     <div class="hint">영상은 장면마다 6초씩 천천히 확대되며 자막이 나와요(소리 없음). 실제 길이만큼 녹화해서 이야기 하나에 약 50초 걸려요.</div>
     <div class="status" id="vidMsg"></div>
@@ -133,7 +137,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const STYLES=[['3d','3D 애니메이션','cute 3D animated picture-book style, soft lighting, warm colors, rounded friendly characters'],['water','수채화','soft watercolor picture-book illustration, gentle paper texture, warm pastel colors'],['crayon','크레용','childlike crayon and colored-pencil picture-book illustration, bright cheerful colors, visible strokes'],['flat','플랫 그림','modern flat vector picture-book illustration, simple shapes, bold friendly colors']];
 const RATIOS=[['9:16','세로 쇼츠 9:16'],['3:4','그림책 3:4'],['1:1','정사각 1:1']];
-let S={stories:[],cur:-1,key:'',style:'3d',ratio:'9:16',ko:false,author:''};
+let S={stories:[],cur:-1,key:'',style:'water',ratio:'3:4',ko:false,author:''};
 let RUN=false;
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2800);}
 function busy(on,m){$('busy').style.display=on?'flex':'none';if(m)$('busyMsg').innerHTML=m;}
@@ -188,7 +192,7 @@ async function makeScene(st,i,fix){
   const sc=st.scenes[i];
   const locRef=st.scenes.find((x,k)=>k!==i&&x.loc&&x.loc===sc.loc&&x.img&&x.locFirst);
   const parts=[{text:`Illustration for page ${i+1} of the children's picture book "${st.title}".
-Characters: ${st.chars}. Image 1 is the character sheet: every character must look EXACTLY like the sheet (same species, colors, outfit, face, proportions) on every page.
+Characters: ${st.chars}. Image 1 is the character sheet: every character must look EXACTLY like the sheet (same species, fur/skin color, outfit, face shape, eye style, proportions and size relative to each other) on every page — never redesign, age, or swap a character, and the main character must be instantly recognizable.
 ${sc.locDesc?`Location (${sc.loc}): ${sc.locDesc}`:''}${locRef?`\nImage 2 is an earlier page in the SAME location: keep the same place — same background layout, colors, furniture and props, same time of day — only the camera angle and the characters' actions change.`:''}
 Scene: ${sc.visual}
 Story line on this page (for mood only, do NOT write it in the image): "${sc.text}"
@@ -208,7 +212,7 @@ async function translate(st){
 }
 // 장면마다 '어디서'를 정해서 같은 장소는 같은 배경으로
 async function planLocations(st){
-  const j=await gem(TEXT_MODELS,{contents:[{parts:[{text:`Children's picture book "${st.title}". For each scene, give a short location key (same key = same place, reuse keys whenever the story stays in the same place) and, for each distinct key, one sentence describing that place consistently (layout, colors, key props, time of day). Scenes:\n${st.scenes.map((s,i)=>(i+1)+'. '+s.visual).join('\n')}`}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{scenes:{type:'ARRAY',items:{type:'STRING'}},places:{type:'ARRAY',items:{type:'OBJECT',properties:{key:{type:'STRING'},desc:{type:'STRING'}},required:['key','desc']}}},required:['scenes','places']},temperature:0.2}});
+  const j=await gem(TEXT_MODELS,{contents:[{parts:[{text:`Children's picture book "${st.title}". First understand the whole story. For each scene, give a short location key. Locations must follow the story logic: continuous action happens in ONE place (e.g. if a ball breaks a teacup during a baseball game, the game, the teacup and the shouting are all at the same place); change location ONLY when the story clearly says the characters go somewhere else. Reuse the same key for the same place and, for each distinct key, one sentence describing that place consistently (layout, colors, key props, time of day). Scenes:\n${st.scenes.map((s,i)=>(i+1)+'. '+s.visual).join('\n')}`}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{scenes:{type:'ARRAY',items:{type:'STRING'}},places:{type:'ARRAY',items:{type:'OBJECT',properties:{key:{type:'STRING'},desc:{type:'STRING'}},required:['key','desc']}}},required:['scenes','places']},temperature:0.2}});
   const o=JSON.parse(j.candidates[0].content.parts.map(p=>p.text||'').join(''));const P={};(o.places||[]).forEach(p=>P[p.key]=p.desc);
   st.scenes.forEach((s,i)=>{s.loc=(o.scenes||[])[i]||('place'+i);s.locDesc=P[s.loc]||'';});
 }
@@ -299,6 +303,37 @@ async function zipStory(zip,st,dir){await document.fonts.ready;for(let i=0;i<st.
   const e=endCanvas(st);zip.file(`${dir}${String(st.scenes.length+1).padStart(2,'0')} 끝.png`,await new Promise(r=>e.toBlob(r,'image/png')));}
 $('dlPng').onclick=async()=>{const st=S.stories[S.cur];if(!st)return toast('이야기를 골라 주세요');busy(true,'💾 장면 그림 저장 중…');try{const z=new JSZip();await zipStory(z,st,'');dlBlob(await z.generateAsync({type:'blob'}),`${fn(st.title)} 장면 그림.zip`);}catch(e){toast('실패: '+e.message);}busy(false);};
 $('dlAll').onclick=async()=>{if(!S.stories.length)return;busy(true,'💾 전체 저장 중…');try{const z=new JSZip();for(const [k,st] of S.stories.entries())await zipStory(z,st,`${String(k+1).padStart(2,'0')} ${fn(st.title)}/`);dlBlob(await z.generateAsync({type:'blob'}),`이야기 ${S.stories.length}편 장면 그림.zip`);}catch(e){toast('실패: '+e.message);}busy(false);};
+
+/* ---------- 그림책 PDF ---------- */
+const BW=1500,BH=2000;
+function bookPage(img,text,ko,pageNo){const c=document.createElement('canvas');c.width=BW;c.height=BH;const x=c.getContext('2d');
+  x.fillStyle='#FFFBF2';x.fillRect(0,0,BW,BH);
+  const ih=Math.round(BH*0.74);if(img){x.save();x.beginPath();x.rect(0,0,BW,ih);x.clip();const k=Math.max(BW/img.width,ih/img.height);x.drawImage(img,(BW-img.width*k)/2,(ih-img.height*k)/2,img.width*k,img.height*k);x.restore();}
+  x.fillStyle='#2B2350';x.textAlign='center';x.textBaseline='top';x.font='600 64px Fredoka, Jua, Pretendard, sans-serif';
+  const L=wrapLines(x,text||'',BW*0.82);let y=ih+(BH-ih-(L.length*80+(ko?60:0)))/2;L.forEach(l=>{x.fillText(l,BW/2,y);y+=80;});
+  if(ko){x.font='500 40px Pretendard, sans-serif';x.fillStyle='#7A7290';wrapLines(x,ko,BW*0.82).forEach(l=>{x.fillText(l,BW/2,y+10);y+=52;});}
+  if(pageNo){x.font='600 30px Pretendard';x.fillStyle='#B0A890';x.fillText(String(pageNo),BW/2,BH-60);}
+  return c;}
+function bookCover(st,img){const c=document.createElement('canvas');c.width=BW;c.height=BH;const x=c.getContext('2d');
+  if(img){const k=Math.max(BW/img.width,BH/img.height);x.drawImage(img,(BW-img.width*k)/2,(BH-img.height*k)/2,img.width*k,img.height*k);}else{x.fillStyle='#FFB547';x.fillRect(0,0,BW,BH);}
+  const g=x.createLinearGradient(0,0,0,BH*0.45);g.addColorStop(0,'rgba(43,35,80,.85)');g.addColorStop(1,'rgba(43,35,80,0)');x.fillStyle=g;x.fillRect(0,0,BW,BH*0.45);
+  x.fillStyle='#fff';x.textAlign='center';x.textBaseline='top';x.font='700 120px Fredoka, Jua, sans-serif';let y=150;wrapLines(x,st.title,BW*0.86).forEach(l=>{x.fillText(l,BW/2,y);y+=135;});
+  if(S.author){x.font='600 56px Fredoka, Jua, sans-serif';x.fillStyle='#FFE2A8';x.fillText('by '+S.author,BW/2,y+20);}
+  return c;}
+function bookEnd(st){const c=document.createElement('canvas');c.width=BW;c.height=BH;const x=c.getContext('2d');x.fillStyle='#FFFBF2';x.fillRect(0,0,BW,BH);
+  x.fillStyle='#2B2350';x.textAlign='center';x.textBaseline='middle';x.font='700 110px Fredoka, Jua, sans-serif';x.fillText('The End',BW/2,BH*0.42);
+  x.font='600 54px Fredoka, Jua, sans-serif';x.fillStyle='#7A7290';if(S.author)x.fillText('Written by '+S.author,BW/2,BH*0.52);
+  x.font='500 40px Fredoka, Pretendard';x.fillText(st.title,BW/2,BH*0.58);return c;}
+async function bookPdf(st){await document.fonts.ready;if(!window.jspdf)throw new Error('PDF 도구를 못 불러왔어요. 인터넷 연결을 확인해 주세요');
+  const pdf=new jspdf.jsPDF({unit:'mm',format:[180,240],orientation:'portrait'});
+  const imgs=await Promise.all(st.scenes.map(s=>s.img?loadImg(s.img):null));
+  const add=(c,first)=>{if(!first)pdf.addPage([180,240],'portrait');pdf.addImage(c.toDataURL('image/jpeg',0.9),'JPEG',0,0,180,240);};
+  add(bookCover(st,imgs[0]),true);st.scenes.forEach((s,i)=>add(bookPage(imgs[i],s.text,S.ko?s.ko:'',i+1)));add(bookEnd(st));
+  return pdf.output('blob');}
+$('dlBook').onclick=async()=>{const st=S.stories[S.cur];if(!st)return toast('이야기를 골라 주세요');if(!st.scenes.some(s=>s.img))return toast('장면 그림을 먼저 만들어 주세요');
+  busy(true,'📖 그림책 PDF 만드는 중…');try{dlBlob(await bookPdf(st),`${fn(st.title)} 그림책.pdf`);toast('그림책 PDF를 저장했어요');}catch(e){toast('실패: '+e.message);}busy(false);};
+$('dlBooks').onclick=async()=>{const ready=S.stories.filter(st=>st.scenes.some(s=>s.img));if(!ready.length)return toast('완성된 이야기가 없어요');
+  busy(true,'📚 그림책 PDF 묶는 중…');try{const z=new JSZip();for(const [k,st] of ready.entries()){busy(true,`📚 ${k+1}/${ready.length} ${esc(st.title)}`);z.file(`${String(k+1).padStart(2,'0')} ${fn(st.title)} 그림책.pdf`,await bookPdf(st));}dlBlob(await z.generateAsync({type:'blob'}),`그림책 ${ready.length}권.zip`);}catch(e){toast('실패: '+e.message);}busy(false);};
 
 /* ---------- 쇼츠 영상 (캔버스 녹화) ---------- */
 $('dlVid').onclick=async()=>{const st=S.stories[S.cur];if(!st)return toast('이야기를 골라 주세요');if(!st.scenes.some(s=>s.img))return toast('장면 그림을 먼저 만들어 주세요');
