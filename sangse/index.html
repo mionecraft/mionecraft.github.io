@@ -55,7 +55,8 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
 .zoomwrap{transform-origin:top left}
 /* ===== 상세페이지 (설계 폭 860px, 저장할 때 쇼핑몰 폭으로 맞춤) ===== */
 #page{width:860px;background:#fff;color:#222;font-family:Pretendard,sans-serif;word-break:keep-all;--m:#E08A2C;--d:#3B2A1E;--l:#FBF6EE}
-#page section{position:relative;overflow:hidden}
+#page section,.mpage section{position:relative;overflow:hidden}
+.gal{display:none;margin-bottom:14px}.gal h3{font-size:14px;font-weight:900;margin-bottom:8px;color:var(--navy)}.gstrip{display:flex;gap:12px;overflow-x:auto;padding-bottom:10px;align-items:flex-start}.mini{flex:0 0 241px;background:#fff;border-radius:10px;overflow:hidden;border:2px solid transparent;cursor:pointer}.mini.cur{border-color:var(--hot)}.mh{font-size:11px;font-weight:800;padding:6px 8px;color:var(--navy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #eee}.mh i{font-style:normal;color:var(--mut);font-weight:700}.mwrap{width:241px;height:600px;overflow:hidden;position:relative;background:#f4f4f4}.mpage{width:860px;transform:scale(.28);transform-origin:top left;pointer-events:none;background:#fff;color:#222;font-family:Pretendard,sans-serif;word-break:keep-all}.mpage .tools{display:none!important}.mwait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;font-size:12px;font-weight:800;color:var(--mut);text-align:center;padding:10px}.mwait img{width:120px;height:120px;object-fit:contain;opacity:.6;animation:pulse 1.2s infinite alternate}@keyframes pulse{from{opacity:.35}to{opacity:.9}}
 [contenteditable]{outline:none;border-radius:4px}
 [contenteditable]:hover{box-shadow:0 0 0 2px rgba(255,90,54,.45)}
 .tools{position:absolute;right:10px;top:10px;z-index:5;display:none;gap:4px}
@@ -147,6 +148,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <div class="hint">상품명·좋은 점은 비워 둬도 돼요 — AI가 사진(목록 캡처면 옆 글자)을 보고 채워요. 칸에 적어 두면 그걸 우선 써요.</div>
     <div id="bList" class="blist"></div>
     <div id="bCtl" style="display:none">
+      <label style="display:flex;align-items:center;gap:6px;color:var(--navy);font-size:13px"><input type="checkbox" id="bEnh"> 흐린·작은 사진은 먼저 AI로 선명하게 (가로세로 700px 미만)</label>
       <label>상품당 AI 연출컷 수</label><div class="seg" id="bN"></div>
       <button class="btn hot" id="bGo" style="margin-top:10px">✨ 전부 만들기</button>
       <div class="row" style="margin-top:8px"><button class="btn navy" id="bZip" style="font-size:13px">💾 전부 저장 (ZIP)</button><button class="btn ghost" id="bClear" style="font-size:13px;border-color:#C62828;color:#C62828">목록 비우기</button></div>
@@ -164,6 +166,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
   <div class="card">
     <h2><span class="n">1</span>상품 사진 한 장</h2>
     <div class="drop" id="drop"><input type="file" id="file" accept="image/*"><div class="ph" id="dph">여기를 눌러 대표 사진 고르기<br>(휴대폰으로 대충 찍은 사진도 괜찮아요)</div></div>
+    <button class="small" id="enh" style="margin-top:8px">✨ 흐린 사진 AI로 선명하게 (AI 키 필요)</button>
     <label>사진 더 넣기 (선택 · 최대 6장) — 뒷면·디테일·색상별·구성품·사용 모습</label>
     <div id="extras" class="extras"></div>
     <button class="small" id="addPh">+ 사진 추가</button><input type="file" id="file2" accept="image/*" multiple style="display:none">
@@ -216,6 +219,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
 </div>
 
 <div class="stage" id="stage">
+  <div class="gal" id="gal"><h3>🗂️ 한눈에 보기 <small style="font-weight:600;color:var(--mut)">(누르면 아래에 크게 · 옆으로 밀어 보기)</small></h3><div class="gstrip" id="gstrip"></div></div>
   <div class="stagebar"><span id="sizeInfo"></span><span>미리보기 (글자 눌러서 수정)</span></div>
   <div id="zoomBox"><div class="zoomwrap" id="zoomwrap"><div id="page"></div></div></div>
 </div>
@@ -253,18 +257,20 @@ function busy(on,msg){$('busy').style.display=on?'flex':'none';if(msg)$('busyMsg
 function status(t,cls){const e=$('status');e.textContent=t||'';e.className='status '+(cls||'');}
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const br=s=>esc(s).replace(/\n/g,'<br>');
-const pts=()=>S.points.split('\n').map(s=>s.trim()).filter(Boolean);
-const facts=()=>S.info.filter(r=>r[0].trim()&&r[1].trim());
+const pts=(X=S)=>(X.points||'').split('\n').map(s=>s.trim()).filter(Boolean);
+const facts=(X=S)=>(X.info||[]).filter(r=>r[0].trim()&&r[1].trim());
 
 /* ---------- 입력 ---------- */
 function bindInputs(){
-  ['name','points','target','price','ship'].forEach(k=>{$(k).value=S[k]||'';$(k).addEventListener('input',e=>{S[k]=e.target.value;if(S.cur!=null&&S.batch[S.cur]&&(k==='name'||k==='points')){S.batch[S.cur][k]=e.target.value;}if(!S.page||k==='price'||k==='ship')render();save();});});
+  ['name','points','target','price','ship'].forEach(k=>{$(k).value=S[k]||'';$(k).addEventListener('input',e=>{if(RUN){toast('대량 만드는 중에는 고칠 수 없어요');return;}S[k]=e.target.value;if(S.cur!=null&&S.batch[S.cur]&&(k==='name'||k==='points')){S.batch[S.cur][k]=e.target.value;}if(!S.page||k==='price'||k==='ship')render();save();});});
   ['key','mText','mImg'].forEach(k=>{$(k).value=S[k]||'';$(k).addEventListener('input',e=>{S[k]=e.target.value.trim();save();render();});});
   $('drop').onclick=()=>$('file').click();
   $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{S.photo=await shrink(f,1400);showPhoto();render();save();toast('대표 사진 넣었어요 ✓');}catch(er){toast('사진 넣기 실패: '+er.message);}e.target.value='';};
   $('addInfo').onclick=()=>{S.info.push(['','']);drawInfo();};
   $('addPh').onclick=()=>$('file2').click();
   $('file2').onchange=async e=>{const fs=[...e.target.files];for(const f of fs){if(S.photos.length>=6){toast('추가 사진은 6장까지예요');break;}try{S.photos.push({src:await shrink(f,1000),kind:guessKind(S.photos.length)});}catch(er){toast('사진 넣기 실패: '+er.message);}}e.target.value='';drawExtras();render();save();};
+  $('enh').onclick=async()=>{if(!S.photo)return toast('대표 사진을 먼저 넣어 주세요');if(!S.key){$('keyBox').open=true;return toast('AI 키가 필요해요');}
+    busy(true,'✨ 사진 선명하게 만드는 중…<br><small>보통 10~30초</small>');try{S.orig=S.orig||S.photo;S.photo=await enhancePhoto(S.photo);showPhoto();render();save();syncBatchRow();toast('선명하게 바꿨어요. 모양이 달라졌으면 원본 사진을 다시 넣어 주세요');}catch(e){toast('실패: '+e.message);}busy(false);};
   drawInfo();showPhoto();drawExtras();
   $('nimg').innerHTML=NIMG.map(n=>`<button data-n="${n}" class="${n==S.nimg?'on':''}">${n?n+'장':'안 만듦'}</button>`).join('');
   $('nimg').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.nimg=+b.dataset.n;[...$('nimg').children].forEach(c=>c.classList.toggle('on',+c.dataset.n==S.nimg));save();};
@@ -289,7 +295,7 @@ function drawExtras(){
   $('extras').onclick=e=>{if(e.target.dataset.x==null)return;S.photos.splice(+e.target.dataset.x,1);drawExtras();render();save();};
   $('extras').onchange=e=>{if(e.target.dataset.k==null)return;S.photos[+e.target.dataset.k].kind=e.target.value;save();};
 }
-function allPhotos(){return [{src:S.photo,kind:'대표(정면)'}].concat(S.photos).filter(p=>p.src);}
+function allPhotos(X=S){return [{src:X.photo,kind:'대표(정면)'}].concat(X.photos||[]).filter(p=>p.src);}
 function showPhoto(){$('drop').querySelectorAll('img').forEach(i=>i.remove());$('dph').style.display=S.photo?'none':'block';if(S.photo){const im=new Image();im.src=S.photo;$('drop').appendChild(im);}}
 function shrink(file,max){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const im=new Image();
   im.onload=()=>{try{const k=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',0.88));}catch(e){rej(e);}};
@@ -432,10 +438,10 @@ async function gem(models,body){
   throw new Error('쓸 수 있는 모델을 못 찾았어요: '+last);
 }
 const b64=d=>d.split(',')[1];const mime=d=>d.slice(5,d.indexOf(';'));
-async function aiPlan(){
+async function aiPlan(X=S){
   const prompt=`너는 한국 스마트스토어 상위 판매자의 상세페이지를 만드는 기획자·카피라이터·포토 디렉터야.
 상품 사진(여러 장일 수 있음)과 아래 정보로 '잘 팔리는 상세페이지' 구성을 짜.
-첨부 사진 목록: ${allPhotos().map((p,i)=>'사진'+(i+1)+'='+p.kind).join(', ')}
+첨부 사진 목록: ${allPhotos(X).map((p,i)=>'사진'+(i+1)+'='+p.kind).join(', ')}
 
 [구성 규칙]
 - sections 8~11개. 흐름: hero → pain(고객 고민) → compare(일반 제품 vs 이 상품) → 장점들(feature/split/overlay를 섞어서, 장점 하나에 구역 하나) → (checklist 또는 spec은 아래 사실 정보가 있을 때만) → reco(추천 대상) → close.
@@ -463,41 +469,52 @@ async function aiPlan(){
 
 [색] palette: 상품 사진에 어울리는 m(강조색, 선명), d(아주 어두운 색), l(아주 연한 배경색). #RRGGBB.
 
-상품명: ${S.name||'(비어 있음 — 사진을 보고 알아낸 상품명을 name에 써)'}
+상품명: ${X.name||'(비어 있음 — 사진을 보고 알아낸 상품명을 name에 써)'}
 좋은 점:
-${pts().length?pts().map(p=>'- '+p).join('\n'):'(비어 있음 — 사진에서 확실히 보이는 것만으로 장점을 잡아. 보이지 않는 기능·숫자는 쓰지 마)'}
-판매 대상: ${S.target||'(없음)'}
-사실 정보: ${facts().map(r=>r[0]+': '+r[1]).join(' / ')||'(없음)'}`;
+${pts(X).length?pts(X).map(p=>'- '+p).join('\n'):'(비어 있음 — 사진에서 확실히 보이는 것만으로 장점을 잡아. 보이지 않는 기능·숫자는 쓰지 마)'}
+판매 대상: ${X.target||'(없음)'}
+사실 정보: ${facts(X).map(r=>r[0]+': '+r[1]).join(' / ')||'(없음)'}`;
   const STR={type:'STRING'},ITEM={type:'OBJECT',properties:{title:STR,desc:STR},required:['title']},SIDE={type:'OBJECT',properties:{title:STR,items:{type:'ARRAY',items:STR}},required:['title','items']};
   const schema={type:'OBJECT',properties:{name:STR,palette:{type:'OBJECT',properties:{m:STR,d:STR,l:STR},required:['m','d','l']},
     sections:{type:'ARRAY',items:{type:'OBJECT',properties:{type:STR,ref:{type:'INTEGER'},variant:STR,side:STR,kicker:STR,title:STR,sub:STR,scene:STR,items:{type:'ARRAY',items:ITEM},left:SIDE,right:SIDE,rows:{type:'ARRAY',items:{type:'OBJECT',properties:{k:STR,v:STR}}}},required:['type','title','scene']}}},required:['palette','sections']};
-  const parts=[{text:prompt}];allPhotos().forEach(p=>parts.push({inline_data:{mime_type:mime(p.src),data:b64(p.src)}}));
+  const parts=[{text:prompt}];allPhotos(X).forEach(p=>parts.push({inline_data:{mime_type:mime(p.src),data:b64(p.src)}}));
   const j=await gem(S.mText?[S.mText]:TEXT_MODELS,{contents:[{parts}],generationConfig:{responseMimeType:'application/json',responseSchema:schema,temperature:0.9}});
   const txt=(j.candidates&&j.candidates[0].content.parts.map(p=>p.text||'').join(''))||'';
   const plan=JSON.parse(txt);
   const ok=['hero','pain','compare','feature','split','overlay','checklist','spec','reco','close'];
   plan.sections=(plan.sections||[]).filter(s=>ok.includes(s.type));
-  if(!plan.sections.length||plan.sections[0].type!=='hero')plan.sections.unshift({type:'hero',variant:'top',title:S.name,sub:pts()[0]||'',scene:'bright lifestyle hero shot of the product'});
+  if(!plan.sections.length||plan.sections[0].type!=='hero')plan.sections.unshift({type:'hero',variant:'top',title:X.name,sub:pts(X)[0]||'',scene:'bright lifestyle hero shot of the product'});
   // 비교 카드가 비면 채우거나 빼기
   plan.sections=plan.sections.filter(s=>{if(s.type!=='compare')return true;
     const ok=c=>c&&c.title&&(c.items||[]).filter(Boolean).length;
     if(ok(s.left)&&ok(s.right))return true;
     const its=(s.items||[]).map(x=>x.title||x).filter(Boolean);
-    if(its.length>=2){s.left={title:'일반 제품',items:[]};s.right={title:S.name,items:its.slice(0,3)};return false;}
+    if(its.length>=2){s.left={title:'일반 제품',items:[]};s.right={title:X.name,items:its.slice(0,3)};return false;}
     return false;});
   // 정보표는 은우님이 적은 사실로만 (AI가 지어낸 값 방지)
-  plan.sections.forEach(s=>{if(s.type==='spec')s.rows=facts().map(r=>({k:r[0],v:r[1]}));});
+  plan.sections.forEach(s=>{if(s.type==='spec')s.rows=facts(X).map(r=>({k:r[0],v:r[1]}));});
   plan.sections=plan.sections.filter(s=>s.type!=='spec'||s.rows.length);
-  if(facts().length&&!plan.sections.some(s=>s.type==='spec')){const ci=plan.sections.findIndex(s=>s.type==='close');plan.sections.splice(ci<0?plan.sections.length:ci,0,{type:'spec',title:'상품 정보',rows:facts().map(r=>({k:r[0],v:r[1]}))});}
+  if(facts(X).length&&!plan.sections.some(s=>s.type==='spec')){const ci=plan.sections.findIndex(s=>s.type==='close');plan.sections.splice(ci<0?plan.sections.length:ci,0,{type:'spec',title:'상품 정보',rows:facts(X).map(r=>({k:r[0],v:r[1]}))});}
   const hex=/^#[0-9a-f]{6}$/i;if(!(plan.palette&&hex.test(plan.palette.m)&&hex.test(plan.palette.d)&&hex.test(plan.palette.l)))plan.palette=null;
   return plan;
 }
 function ratioOf(s){if(s.type==='split'||s.type==='pain'||(s.type==='hero'&&s.variant==='overlay'))return '3:4';if(s.type==='overlay')return '4:5';if(s.type==='hero'||s.type==='close')return '1:1';return '4:3';}
-function sizeHint(){const r=facts().find(r=>/크기|사이즈|용량|치수|높이|규격/.test(r[0]));return r?` (real size: ${r[1]})`:'';}
-async function aiScene(desc,ratio,ref){
-  const A=allPhotos();const base=A[(ref>=1&&A[ref-1])?ref-1:0];
-  const refs=base.src===S.photo?[A[0]]:[A[0],base];
-  const prompt=`Use the exact product from the attached photo${refs.length>1?'s (photo 1 = main front view, photo 2 = '+base.kind+' — build this scene mainly from photo 2)':''}. Keep the product itself identical: same shape, proportions, colors, materials, printed text and logo — do not redesign it. Do not add any text, letters, captions or watermark. ${S.model?'If a person appears, they must be a fictional AI-generated adult model (not a real or famous person), natural and tasteful.':'No visible human faces.'} Keep the product at its TRUE real-world size and scale relative to the surroundings${sizeHint()} — never enlarge or shrink it, never place it where it would not physically fit. Prefer scenes without hands; if hands appear, they must be anatomically correct (two hands max, five fingers each, natural grip). Nothing distorted, melted or uncanny. Photorealistic high-end Korean e-commerce advertising photo, natural soft light, shallow depth of field. Scene: ${desc}`;
+// 흐린·작은 사진을 AI로 선명하게 (상품 모양은 그대로)
+async function enhancePhoto(src){
+  const prompt='Restore and upscale this product photo to a sharp, high-resolution, professional e-commerce product image. Keep the product EXACTLY the same: same shape, proportions, colors, buttons, printed text and logo — do not redesign, do not add or remove parts. Remove blur, noise and compression artifacts. If other products or cut-off neighbouring items appear at the edges, remove them. Clean pure white background, soft natural shadow, centered. No added text.';
+  const body={contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime(src),data:b64(src)}}]}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'1:1'}}};
+  const M=S.mImg?[S.mImg]:IMG_MODELS;let j;
+  try{j=await gem(M,body);}catch(e){if(/imageConfig|aspect/i.test(e.message)){delete body.generationConfig.imageConfig;j=await gem(M,body);}else throw e;}
+  const p=((j.candidates&&j.candidates[0].content&&j.candidates[0].content.parts)||[]).filter(x=>(x.inlineData||x.inline_data)&&!x.thought).pop();
+  if(!p)throw new Error('보정 사진이 안 나왔어요');const d=p.inlineData||p.inline_data;
+  return await shrinkData(`data:${d.mimeType||d.mime_type};base64,${d.data}`,1400);
+}
+function imgSize(src){return new Promise(r=>{const i=new Image();i.onload=()=>r(Math.max(i.width,i.height));i.onerror=()=>r(0);i.src=src;});}
+function sizeHint(X=S){const r=facts(X).find(r=>/크기|사이즈|용량|치수|높이|규격/.test(r[0]));return r?` (real size: ${r[1]})`:'';}
+async function aiScene(desc,ratio,ref,X=S){
+  const A=allPhotos(X);const base=A[(ref>=1&&A[ref-1])?ref-1:0];
+  const refs=base.src===X.photo?[A[0]]:[A[0],base];
+  const prompt=`Use the exact product from the attached photo${refs.length>1?'s (photo 1 = main front view, photo 2 = '+base.kind+' — build this scene mainly from photo 2)':''}. Keep the product itself identical: same shape, proportions, colors, materials, printed text and logo — do not redesign it. Do not add any text, letters, captions or watermark. ${S.model?'If a person appears, they must be a fictional AI-generated adult model (not a real or famous person), natural and tasteful.':'No visible human faces.'} Keep the product at its TRUE real-world size and scale relative to the surroundings${sizeHint(X)} — never enlarge or shrink it, never place it where it would not physically fit. Prefer scenes without hands; if hands appear, they must be anatomically correct (two hands max, five fingers each, natural grip). Nothing distorted, melted or uncanny. Photorealistic high-end Korean e-commerce advertising photo, natural soft light, shallow depth of field. Scene: ${desc}`;
   const body=r=>({contents:[{parts:[{text:prompt}].concat(refs.map(p=>({inline_data:{mime_type:mime(p.src),data:b64(p.src)}})))}],generationConfig:r?{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:r}}:{responseModalities:['TEXT','IMAGE']}});
   const M=S.mImg?[S.mImg]:IMG_MODELS;let j;
   try{j=await gem(M,body(ratio));}catch(e){if(/imageConfig|aspect/i.test(e.message))j=await gem(M,body(null));else throw e;}
@@ -527,19 +544,19 @@ const SHOTS=[
 const MODEL_SHOTS=['a Korean model naturally holding or wearing the product, upper body, product at true real-world scale','a Korean model using the product in a real daily situation, candid moment, product at true scale','the product on a table in the foreground with a Korean model softly blurred in the background'];
 function sceneFor(desc,k){if(S.model&&k%2===1)return `${desc}\nShot type for this photo: ${MODEL_SHOTS[(k>>1)%3]}. This photo must look clearly different from the other photos — different background, angle, distance and lighting.`;return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting.`;}
 // 지금 편집 중인 상품(S)으로 상세페이지 만들기 — 한 개·대량 둘 다 이걸 씀
-async function generate(withImg,nimg,msg){
+async function generate(withImg,nimg,msg,X=S){
   msg('✍️ 구성·문구 짜는 중…');
-  const plan=await aiPlan();
-  if(plan.palette){S.aiPal=plan.palette;S.theme=0;}
-  if(!S.name.trim()&&plan.name)S.name=plan.name;
-  S.page={sections:plan.sections};
+  const plan=await aiPlan(X);
+  if(plan.palette){X.aiPal=plan.palette;if(X===S)S.theme=0;}
+  if(!(X.name||'').trim()&&plan.name)X.name=plan.name;
+  X.page={sections:plan.sections};
   let made=0,fails=0,why='';
   if(withImg&&nimg>0){
-    S.page.sections.forEach(x=>{if(IMG_TYPES[x.type]&&!x.scene)x.scene='Advertising photo that illustrates this Korean headline: "'+(x.title||'').replace(/\n/g,' ')+'" — '+(x.sub||'');});
-    const want=S.page.sections.map((s,i)=>i).filter(i=>IMG_TYPES[S.page.sections[i].type]).slice(0,nimg);
+    X.page.sections.forEach(x=>{if(IMG_TYPES[x.type]&&!x.scene)x.scene='Advertising photo that illustrates this Korean headline: "'+(x.title||'').replace(/\n/g,' ')+'" — '+(x.sub||'');});
+    const want=X.page.sections.map((s,i)=>i).filter(i=>IMG_TYPES[X.page.sections[i].type]).slice(0,nimg);
     msg(`🖼️ 연출컷 만드는 중… (0/${want.length})`);
-    const res=await pool(want.map(i=>()=>aiScene(S.page.sections[i].type==='pain'?S.page.sections[i].scene:sceneFor(S.page.sections[i].scene,want.indexOf(i)),ratioOf(S.page.sections[i]),S.page.sections[i].ref)),3,d=>msg(`🖼️ 연출컷 만드는 중… (${d}/${want.length})`));
-    res.forEach((r,k)=>{const s=S.page.sections[want[k]];if(r.ok){s.img=r.v;made++;}else{fails++;why=r.e.message;}});
+    const res=await pool(want.map(i=>()=>aiScene(X.page.sections[i].type==='pain'?X.page.sections[i].scene:sceneFor(X.page.sections[i].scene,want.indexOf(i)),ratioOf(X.page.sections[i]),X.page.sections[i].ref,X)),3,d=>msg(`🖼️ 연출컷 만드는 중… (${d}/${want.length})`));
+    res.forEach((r,k)=>{const s=X.page.sections[want[k]];if(r.ok){s.img=r.v;made++;}else{fails++;why=r.e.message;}});
     if(want.length&&!made)throw new Error('연출컷을 하나도 못 만들었어요: '+why);
   }
   return {made,fails,why};
@@ -563,43 +580,66 @@ function bindBatch(){
   $('bCat').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{busy(true,'🧾 목록에서 상품 찾는 중…<br><small>보통 10~30초</small>');const n=await splitCatalog(await shrink(f,2200));toast(n+'개 상품을 찾았어요. 이름·장점을 확인해 주세요');}catch(er){toast('실패: '+er.message);}finally{busy(false);drawBatch();save();}};
   $('bN').innerHTML=BN.map(n=>`<button data-n="${n}" class="${n==S.bN?'on':''}">${n?n+'장':'안 만듦'}</button>`).join('');
   $('bN').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.bN=+b.dataset.n;[...$('bN').children].forEach(c=>c.classList.toggle('on',+c.dataset.n==S.bN));save();};
+  if(S.bEnh==null)S.bEnh=true;$('bEnh').checked=S.bEnh;$('bEnh').onchange=e=>{S.bEnh=e.target.checked;save();};
   $('bGo').onclick=runBatch;$('bZip').onclick=zipBatch;
   $('bClear').onclick=()=>{if(!confirm('대량 목록을 모두 지울까요?'))return;S.batch=[];S.cur=null;drawBatch();save();};
   drawBatch();
 }
 function drawBatch(){
-  const B=S.batch||[];$('bCtl').style.display=B.length?'block':'none';
-  $('bList').innerHTML=B.map((it,i)=>`<div class="bi${S.cur===i?' cur':''}"><img src="${it.photo}"><div class="f">
+  const B=S.batch||[];drawGallery();$('bCtl').style.display=B.length?'block':'none';
+  $('bList').innerHTML=B.map((it,i)=>`<div class="bi${(RUN?VIEW===i:S.cur===i)?' cur':''}"><img src="${it.photo}"><div class="f">
     <input type="text" data-b="${i}" data-k="name" value="${esc(it.name)}" placeholder="상품명 (비우면 AI가 채움)">
     <textarea data-b="${i}" data-k="points" placeholder="좋은 점 (비우면 AI가 사진 보고 채움)">${esc(it.points)}</textarea>
     <div class="st ${it.page?'ok':(it.st&&it.st.startsWith('실패')?'err':'')}">${i+1}. ${it.st||(it.page?'완성':'대기')}</div></div>
-    <div class="b"><button data-open="${i}">열기</button><button data-del="${i}">빼기</button></div></div>`).join('');
+    <div class="b"><button data-open="${i}">${RUN?'보기':'열기'}</button><button data-del="${i}">빼기</button></div></div>`).join('');
   $('bList').oninput=e=>{const t=e.target;if(t.dataset.b==null)return;S.batch[+t.dataset.b][t.dataset.k]=t.value;if(S.cur===+t.dataset.b){S[t.dataset.k]=t.value;$(t.dataset.k).value=t.value;}save();};
   $('bList').onclick=e=>{const o=e.target.dataset.open,d=e.target.dataset.del;
-    if(o!=null){openItem(+o);}
+    if(o!=null){if(RUN){const it=S.batch[+o];if(!it.page)return toast('아직 안 만들어졌어요');viewItem(+o);toast('만드는 중이라 보기만 돼요. 다 끝나면 고칠 수 있어요');}else{$('page').style.pointerEvents='';VIEW=null;openItem(+o);}}
     if(d!=null){const i=+d;S.batch.splice(i,1);if(S.cur===i)S.cur=null;else if(S.cur>i)S.cur--;drawBatch();save();}};
 }
 // 대량 목록의 상품을 아래 편집기로 불러오기
-function stashCur(){if(S.cur==null||!S.batch[S.cur])return;const it=S.batch[S.cur];Object.assign(it,{photo:S.photo,name:S.name,points:S.points,target:S.target,price:S.price,page:S.page,aiPal:S.aiPal,photos:S.photos,info:S.info,ship:S.ship});}
-function loadItem(i){const it=S.batch[i];S.cur=i;S.photo=it.photo;S.name=it.name||'';S.points=it.points||'';S.target=it.target||'';S.price=it.price||'';S.ship=it.ship||'';S.info=it.info||[['구성',''],['크기',''],['소재','']];S.photos=it.photos||[];S.page=it.page||null;S.aiPal=it.aiPal||null;if(S.aiPal)S.theme=0;}
+function stashCur(){if(S.cur==null||!S.batch[S.cur])return;const it=S.batch[S.cur];Object.assign(it,{orig:S.orig,photo:S.photo,name:S.name,points:S.points,target:S.target,price:S.price,page:S.page,aiPal:S.aiPal,photos:S.photos,info:S.info,ship:S.ship});}
+function loadItem(i){const it=S.batch[i];S.cur=i;S.photo=it.photo;S.orig=it.orig||null;S.name=it.name||'';S.points=it.points||'';S.target=it.target||'';S.price=it.price||'';S.ship=it.ship||'';S.info=it.info||[['구성',''],['크기',''],['소재','']];S.photos=it.photos||[];S.page=it.page||null;S.aiPal=it.aiPal||null;if(S.aiPal)S.theme=0;}
 function openItem(i){stashCur();loadItem(i);['name','points','target','price','ship'].forEach(k=>$(k).value=S[k]||'');showPhoto();drawExtras();drawInfo();drawThemes();render();drawBatch();save();$('stage').scrollIntoView({behavior:'smooth'});}
+let RUN=false;
+function pageHTML(it){const keys=['photo','name','points','target','price','ship','info','photos','page','aiPal','theme'];const snap={};keys.forEach(k=>snap[k]=S[k]);
+  Object.assign(S,{photo:it.photo,name:it.name||'',points:it.points||'',target:it.target||'',price:it.price||'',ship:it.ship||'',info:it.info||[],photos:it.photos||[],page:it.page||null,aiPal:it.aiPal||null});if(it.aiPal)S.theme=0;
+  const p=pal();featN=0;const page=S.page||plainPage();const h=page.sections.map(sec).join('');keys.forEach(k=>S[k]=snap[k]);return {h,p};}
+let galT=0;
+function drawGallery(force){const B=S.batch||[];$('gal').style.display=B.length?'block':'none';if(!B.length)return;
+  const now=Date.now();if(!force&&now-galT<700){clearTimeout(drawGallery._t);drawGallery._t=setTimeout(()=>drawGallery(true),700);return;}galT=now;
+  const sl=$('gstrip').scrollLeft;
+  $('gstrip').innerHTML=B.map((it,i)=>{const busyNow=RUN&&!it.page;let inner;
+    if(it.page){const {h,p}=pageHTML(it);inner=`<div class="mpage" style="--m:${p.m};--d:${p.d};--l:${p.l}">${h}</div>`;}
+    else inner=`<div class="mwait"><img src="${it.photo}">${busyNow?esc(it.st||'기다리는 중'):'아직 안 만듦'}</div>`;
+    return `<div class="mini${(RUN?VIEW===i:S.cur===i)?' cur':''}" data-g="${i}"><div class="mh">${i+1}. ${esc(it.name||'상품')} <i>${it.page?(it.st&&it.st!=='완성'?esc(it.st):'✓'):''}</i></div><div class="mwrap">${inner}</div></div>`;}).join('');
+  $('gstrip').scrollLeft=sl;
+  $('gstrip').onclick=e=>{const g=e.target.closest('[data-g]');if(!g)return;const i=+g.dataset.g;if(!S.batch[i].page)return toast('아직 안 만들어졌어요');if(RUN)viewItem(i);else{$('page').style.pointerEvents='';VIEW=null;openItem(i);}};}
+function viewItem(i){const keys=['photo','name','points','target','price','ship','info','photos','page','aiPal','theme','cur'];const snap={};keys.forEach(k=>snap[k]=S[k]);
+  loadItem(i);render();keys.forEach(k=>S[k]=snap[k]);$('page').style.pointerEvents='none';VIEW=i;drawBatch();}
+let VIEW=null;
 function syncBatchRow(){if(S.cur==null||!S.batch||!S.batch[S.cur])return;stashCur();drawBatch();}
 async function runBatch(){
   const B=S.batch;if(!B.length)return;
   if(!S.key){if(!confirm('AI 키가 없어서 「AI 없이」로 만들어요 (적어 둔 상품명·좋은 점만 씀). 계속할까요?'))return;}
-  stashCur();const keep=S.cur;const t0=Date.now();let ok=0,bad=0;
-  for(let i=0;i<B.length;i++){
-    loadItem(i);
-    const m=x=>{B[i].st=x.replace(/<[^>]+>/g,'');busy(true,`📦 ${i+1}/${B.length} ${esc(S.name||'상품')}<br>${x}<br><small>상품마다 보통 1~2분</small>`);};
+  stashCur();const t0=Date.now();let ok=0,bad=0,done=0;RUN=true;$('bGo').disabled=true;$('bGo').textContent='⏳ 만드는 중… 위 「한눈에 보기」에서 하나씩 나타나요';
+  B.forEach(it=>{if(!it.info)it.info=[];if(!it.photos)it.photos=[];it.page=null;it.st='기다리는 중';});drawBatch();
+  const prog=()=>{$('bMsg').className='status';$('bMsg').textContent=`📦 ${done}/${B.length} 완성 · 동시에 2개씩 만드는 중 · ${Math.round((Date.now()-t0)/1000)}초`;};prog();
+  $('stage').scrollTop=0;
+  await pool(B.map((it,i)=>async()=>{
+    const m=x=>{it.st=x.replace(/<[^>]+>/g,'');drawBatch();};
     try{
-      if(S.key)await generate(S.bN>0,S.bN,m);
-      else{if(!S.name.trim()||!pts().length)throw new Error('상품명·좋은 점이 비어 있어요 (AI 없이는 적어야 해요)');S.page=plainPage();}
-      stashCur();B[i].st='완성';ok++;
-    }catch(e){B[i].st='실패: '+e.message;bad++;}
-    save();drawBatch();
-  }
-  busy(false);S.cur=null;if(keep!=null)loadItem(keep);else if(B.length)loadItem(0);openItem(S.cur);
-  $('bMsg').className='status '+(bad?'err':'ok');$('bMsg').textContent=`${ok}개 완성`+(bad?` · ${bad}개 실패(목록에 이유)`:'')+` · ${Math.round((Date.now()-t0)/1000)}초\n「열기」로 하나씩 고치고, 「전부 저장」으로 한 번에 받으세요.`;
+      if(S.key&&S.bEnh&&(it.small||(await imgSize(it.photo))<700)){m('✨ 사진 선명하게…');try{it.orig=it.orig||it.photo;it.photo=await enhancePhoto(it.photo);}catch(e){}}
+      if(S.key){await generate(S.bN>0,S.bN,m,it);}
+      else{if(!(it.name||'').trim()||!pts(it).length)throw new Error('상품명·좋은 점이 비어 있어요 (AI 없이는 적어야 해요)');const keep={name:S.name,points:S.points,target:S.target,info:S.info};Object.assign(S,{name:it.name,points:it.points,target:it.target||'',info:it.info});it.page=plainPage();Object.assign(S,keep);}
+      it.st='완성';ok++;
+    }catch(e){it.st='실패: '+e.message;bad++;}
+    done++;prog();save();drawBatch();drawGallery(true);
+  }),2,()=>{});
+  RUN=false;VIEW=null;$('page').style.pointerEvents='';$('bGo').disabled=false;$('bGo').textContent='✨ 전부 만들기';
+  const first=B.findIndex(x=>x.page);if(first>=0){S.cur=null;openItem(first);}
+  drawGallery(true);
+  $('bMsg').className='status '+(bad?'err':'ok');$('bMsg').textContent=`${ok}개 완성`+(bad?` · ${bad}개 실패(목록에 이유)`:'')+` · ${Math.round((Date.now()-t0)/1000)}초\n「한눈에 보기」에서 누르면 아래에서 고칠 수 있어요. 「전부 저장」으로 한 번에 받으세요.`;
 }
 async function zipBatch(){
   const B=S.batch;if(!B.some(x=>x.page))return toast('먼저 「전부 만들기」를 눌러 주세요');
@@ -627,7 +667,7 @@ async function splitCatalog(img){
   for(const it of its){const b=it.box||[];if(b.length!==4)continue;let [y0,x0,y1,x1]=b.map(v=>Math.max(0,Math.min(1000,v)));if(y1<=y0||x1<=x0)continue;
     const W=im.width,H=im.height,px=Math.round(x0/1000*W),py=Math.round(y0/1000*H),pw=Math.round((x1-x0)/1000*W),ph=Math.round((y1-y0)/1000*H);if(pw<8||ph<8)continue;
     const k=Math.max(1,700/Math.max(pw,ph)),c=document.createElement('canvas');c.width=Math.round(pw*k*1.15);c.height=Math.round(ph*k*1.15);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(im,px,py,pw,ph,(c.width-pw*k)/2,(c.height-ph*k)/2,pw*k,ph*k);
-    S.batch.push({photo:c.toDataURL('image/jpeg',0.9),name:it.name||'',points:(it.points||[]).join('\n'),target:it.target||'',page:null,st:''});n++;}
+    S.batch.push({small:true,photo:c.toDataURL('image/jpeg',0.9),name:it.name||'',points:(it.points||[]).join('\n'),target:it.target||'',page:null,st:''});n++;}
   if(!n)throw new Error('상품을 못 찾았어요');return n;
 }
 $('goAI').onclick=()=>runAI(true);
