@@ -172,7 +172,7 @@ async function gem(models,body){let timedOut=0;let last='';
     if(!r){last='응답 시간 초과(2분)';timedOut=1;continue;}
     const j=await r.json().catch(()=>({}));if(r.ok)return j;last=(j.error&&j.error.message)||('HTTP '+r.status);
     if(r.status===404||/not found|not supported|is not available/i.test(last))continue;
-    if(/API key/i.test(last))throw new Error('API 키가 맞지 않아요.');if(r.status===429)throw new Error('사용 한도에 걸렸어요(429). 잠시 뒤 다시 해 주세요.');throw new Error(last);}
+    if(/prepay|credits are depleted|billing/i.test(last)){const e=new Error('구글 AI 충전금이 다 떨어졌어요. aistudio.google.com → 프로젝트 → 결제(Billing)에서 충전한 뒤 다시 눌러 주세요. 완성된 건 그대로 남아 있어요.');e.stop=1;throw e;}if(/API key/i.test(last))throw new Error('API 키가 맞지 않아요.');if(r.status===429)throw new Error('사용 한도에 걸렸어요(429). 잠시 뒤 다시 해 주세요.');throw new Error(last);}
   if(timedOut)throw new Error('AI가 2분 넘게 답을 안 해요. 잠시 뒤 다시 해 보세요 (구글 서버가 붐비는 시간일 수 있어요).');throw new Error('쓸 수 있는 모델을 못 찾았어요: '+last);}
 const b64=d=>d.split(',')[1];const mime=d=>d.slice(5,d.indexOf(';'));
 function shrinkData(u,max){return new Promise(res=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',0.87));};im.onerror=()=>res(u);im.src=u;});}

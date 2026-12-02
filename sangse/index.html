@@ -133,7 +133,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
 <body>
 <header>
   <div style="font-size:26px">🛍️</div>
-  <div><h1>사진 한 장 상세페이지</h1><div class="sub">사진 + 장점 → 연출컷·문구·디자인까지, 쇼핑몰 규격으로 저장 · <b style="color:#FFD23F">판 12.02-e</b></div></div>
+  <div><h1>사진 한 장 상세페이지</h1><div class="sub">사진 + 장점 → 연출컷·문구·디자인까지, 쇼핑몰 규격으로 저장 · <b style="color:#FFD23F">판 12.02-f</b></div></div>
 </header>
 
 <div class="app">
@@ -452,7 +452,7 @@ async function gem(models,body){let timedOut=0;
     if(r.ok)return j;
     last=(j.error&&j.error.message)||('HTTP '+r.status);
     if(r.status===404||/not found|not supported|is not available/i.test(last))continue;
-    if(/API key/i.test(last))throw new Error('API 키가 맞지 않아요. 키를 다시 확인해 주세요.');
+    if(/prepay|credits are depleted|billing/i.test(last)){const e=new Error('구글 AI 충전금이 다 떨어졌어요. aistudio.google.com → 프로젝트 → 결제(Billing)에서 충전한 뒤 다시 눌러 주세요. 완성된 건 그대로 남아 있어요.');e.stop=1;throw e;}if(/API key/i.test(last))throw new Error('API 키가 맞지 않아요. 키를 다시 확인해 주세요.');
     if(r.status===429)throw new Error('사용 한도에 걸렸어요(429). 잠시 뒤 다시 하거나 결제 설정을 확인해 주세요.');
     throw new Error(last);
   }
@@ -627,7 +627,7 @@ function drawBatch(){
 function stashCur(){if(S.cur==null||!S.batch[S.cur])return;const it=S.batch[S.cur];Object.assign(it,{orig:S.orig,photo:S.photo,name:S.name,points:S.points,target:S.target,price:S.price,page:S.page,aiPal:S.aiPal,photos:S.photos,info:S.info,ship:S.ship});}
 function loadItem(i){const it=S.batch[i];S.cur=i;S.photo=it.photo;S.orig=it.orig||null;S.name=it.name||'';S.points=it.points||'';S.target=it.target||'';S.price=it.price||'';S.ship=it.ship||'';S.info=it.info||[['구성',''],['크기',''],['소재','']];S.photos=it.photos||[];S.page=it.page||null;S.aiPal=it.aiPal||null;if(S.aiPal)S.theme=0;}
 function openItem(i){stashCur();loadItem(i);['name','points','target','price','ship'].forEach(k=>$(k).value=S[k]||'');showPhoto();drawExtras();drawInfo();drawThemes();render();drawBatch();save();$('stage').scrollIntoView({behavior:'smooth'});}
-let RUN=false;
+let RUN=false,STOP='';
 function pageHTML(it){const keys=['photo','name','points','target','price','ship','info','photos','page','aiPal','theme'];const snap={};keys.forEach(k=>snap[k]=S[k]);
   Object.assign(S,{photo:it.photo,name:it.name||'',points:it.points||'',target:it.target||'',price:it.price||'',ship:it.ship||'',info:it.info||[],photos:it.photos||[],page:it.page||null,aiPal:it.aiPal||null});if(it.aiPal)S.theme=0;
   const p=pal();featN=0;const page=S.page||plainPage();const h=page.sections.map(sec).join('');keys.forEach(k=>S[k]=snap[k]);return {h,p};}
@@ -648,7 +648,7 @@ function syncBatchRow(){if(S.cur==null||!S.batch||!S.batch[S.cur])return;stashCu
 async function runBatch(){
   const B=S.batch;if(!B.length)return;
   if(!S.key){if(!confirm('AI 키가 없어서 「AI 없이」로 만들어요 (적어 둔 상품명·좋은 점만 씀). 계속할까요?'))return;}
-  stashCur();const t0=Date.now();let ok=0,bad=0,done=0;RUN=true;$('bGo').disabled=true;$('bGo').textContent='⏳ 만드는 중… 위 「한눈에 보기」에서 하나씩 나타나요';
+  stashCur();const t0=Date.now();let ok=0,bad=0,done=0;STOP='';RUN=true;$('bGo').disabled=true;$('bGo').textContent='⏳ 만드는 중… 위 「한눈에 보기」에서 하나씩 나타나요';
   let redo=false;if(B.every(it=>it.page)){if(!confirm('모두 이미 만들어져 있어요. 전부 다시 만들까요?')){RUN=false;$('bGo').disabled=false;$('bGo').textContent='✨ 전부 만들기';return;}redo=true;}
   const T=B.filter(it=>redo||!it.page);B.forEach(it=>{if(!it.info)it.info=[];if(!it.photos)it.photos=[];if(T.includes(it)){it.page=null;it.st='기다리는 중';}else if(it.page)it.st='완성';});drawBatch();
   let CON=S.bC||1;const prog=()=>{$('bMsg').className='status';$('bMsg').textContent=`📦 ${done}/${T.length} 완성 · 동시에 ${CON}개씩 만드는 중 · ${Math.round((Date.now()-t0)/1000)}초`+(B.length>T.length?` (이미 된 ${B.length-T.length}개는 건너뜀)`:'');};prog();const progIv=setInterval(prog,1000);
@@ -660,7 +660,7 @@ async function runBatch(){
       if(S.key){await generate(S.bN>0,S.bN,m,it);}
       else{if(!(it.name||'').trim()||!pts(it).length)throw new Error('상품명·좋은 점이 비어 있어요 (AI 없이는 적어야 해요)');const keep={name:S.name,points:S.points,target:S.target,info:S.info};Object.assign(S,{name:it.name,points:it.points,target:it.target||'',info:it.info});it.page=plainPage();Object.assign(S,keep);}
       it.st=it.enhErr?'완성 (사진 선명하게는 실패)':'완성';ok++;
-    }catch(e){it.st='실패: '+e.message;bad++;}
+    }catch(e){it.st='실패: '+e.message;bad++;if(e.stop){STOP=e.message;qi=1e9;}}
     done++;prog();save();drawBatch();drawGallery(true);
   });
   // 적응형 실행: 연결 끊기면 1개씩으로 줄이고 쉬었다가 그 상품을 한 번 더
@@ -670,6 +670,7 @@ async function runBatch(){
   RUN=false;VIEW=null;$('page').style.pointerEvents='';$('bGo').disabled=false;$('bGo').textContent='✨ 전부 만들기';
   const first=B.findIndex(x=>x.page);if(first>=0){S.cur=null;openItem(first);}
   drawGallery(true);
+  if(STOP){B.forEach(it=>{if(!it.page&&it.st==='기다리는 중')it.st='멈춤 (충전 후 다시)';});drawBatch();$('bMsg').className='status err';$('bMsg').textContent='⛔ '+STOP;return;}
   $('bMsg').className='status '+(bad?'err':'ok');$('bMsg').textContent=`${ok}개 완성`+(bad?` · ${bad}개 실패(목록에 이유)`:'')+` · ${Math.round((Date.now()-t0)/1000)}초\n「한눈에 보기」에서 누르면 아래에서 고칠 수 있어요. 「전부 저장」으로 한 번에 받으세요.`;
 }
 async function sharpAll(){
