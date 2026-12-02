@@ -254,7 +254,7 @@ function fresh(){return{photo:null,name:'',points:'',target:'',price:'',ship:'',
 function load(){try{const s=JSON.parse(localStorage.getItem('sangse_v2'));if(s){if(!s.photos)s.photos=[];return s;}const o=JSON.parse(localStorage.getItem('sangse_v1'));if(o){const f=fresh();['photo','name','points','target','price','ship','info','key','mText','mImg','plat'].forEach(k=>{if(o[k]!=null)f[k]=o[k]});return f;}}catch(e){}return null}
 let saveT;function save(){clearTimeout(saveT);saveT=setTimeout(()=>{const j=JSON.stringify(S);if(IDB.db)IDB.put('S',j);try{localStorage.setItem('sangse_v2',IDB.db?JSON.stringify(Object.assign({},S,{photo:null,photos:[],page:null,_idb:1})):j);}catch(e){}},300);}
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',2800);}
-function busy(on,msg){$('busy').style.display=on?'flex':'none';if(msg)$('busyMsg').innerHTML=msg;}
+let busyT0=0,busyIv=null,busyBase='';function busy(on,msg){$('busy').style.display=on?'flex':'none';if(on&&!busyIv){busyT0=Date.now();busyIv=setInterval(()=>{$('busyMsg').innerHTML=busyBase+`<br><small style="color:#888">⏱ ${Math.round((Date.now()-busyT0)/1000)}초 지남</small>`;},1000);}if(!on){clearInterval(busyIv);busyIv=null;}if(msg){busyBase=msg;$('busyMsg').innerHTML=msg;}}
 function status(t,cls){const e=$('status');e.textContent=t||'';e.className='status '+(cls||'');}
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const br=s=>esc(s).replace(/\n/g,'<br>');
@@ -435,11 +435,14 @@ async function testConn(){
     out.className='status ok';out.textContent=`✅ 연결·키 정상\n글 모델: ${txt.join(', ')||'없음'}\n이미지 모델: ${img.join(', ')||'목록에 없음(그래도 시도는 해요)'}`;}
   catch(e){out.className='status err';out.textContent='❌ '+NETMSG;}
 }
-async function gem(models,body){
+// 응답이 너무 오래 걸리면 끊고 다음 모델로
+async function tfetch(u,o,ms){const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);try{return await fetch(u,Object.assign({},o,{signal:ac.signal}));}catch(e){if(e.name==='AbortError'){const er=new Error('TIMEOUT');er.timeout=1;throw er;}throw e;}finally{clearTimeout(t);}}
+async function gem(models,body){let timedOut=0;
   let last='';
   for(const m of models){
-    let r;for(let t=0;t<3;t++){try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)});break;}catch(e){if(t===2)throw new Error(NETMSG);await new Promise(z=>setTimeout(z,1500*(t+1)));}}
-    if(r.status===503||r.status===500){await new Promise(z=>setTimeout(z,2000));r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)}).catch(()=>r);}
+    let r;for(let t=0;t<3;t++){try{r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)},(body.generationConfig&&body.generationConfig.responseModalities)?150000:120000);break;}catch(e){r=null;if(e.timeout)break;if(t===2)throw new Error(NETMSG);await new Promise(z=>setTimeout(z,1500*(t+1)));}}
+    if(!r){last='응답 시간 초과(2분)';timedOut=1;continue;}
+    if(r.status===503||r.status===500){await new Promise(z=>setTimeout(z,2000));r=await tfetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify(body)},(body.generationConfig&&body.generationConfig.responseModalities)?150000:120000).catch(()=>r);}
     const j=await r.json().catch(()=>({}));
     if(r.ok)return j;
     last=(j.error&&j.error.message)||('HTTP '+r.status);
@@ -448,7 +451,7 @@ async function gem(models,body){
     if(r.status===429)throw new Error('사용 한도에 걸렸어요(429). 잠시 뒤 다시 하거나 결제 설정을 확인해 주세요.');
     throw new Error(last);
   }
-  throw new Error('쓸 수 있는 모델을 못 찾았어요: '+last);
+  if(timedOut)throw new Error('AI가 2분 넘게 답을 안 해요. 잠시 뒤 다시 해 보세요 (구글 서버가 붐비는 시간일 수 있어요).');throw new Error('쓸 수 있는 모델을 못 찾았어요: '+last);
 }
 const b64=d=>d.split(',')[1];const mime=d=>d.slice(5,d.indexOf(';'));
 async function aiPlan(X=S){
@@ -637,7 +640,7 @@ async function runBatch(){
   if(!S.key){if(!confirm('AI 키가 없어서 「AI 없이」로 만들어요 (적어 둔 상품명·좋은 점만 씀). 계속할까요?'))return;}
   stashCur();const t0=Date.now();let ok=0,bad=0,done=0;RUN=true;$('bGo').disabled=true;$('bGo').textContent='⏳ 만드는 중… 위 「한눈에 보기」에서 하나씩 나타나요';
   B.forEach(it=>{if(!it.info)it.info=[];if(!it.photos)it.photos=[];it.page=null;it.st='기다리는 중';});drawBatch();
-  const prog=()=>{$('bMsg').className='status';$('bMsg').textContent=`📦 ${done}/${B.length} 완성 · 동시에 2개씩 만드는 중 · ${Math.round((Date.now()-t0)/1000)}초`;};prog();
+  const prog=()=>{$('bMsg').className='status';$('bMsg').textContent=`📦 ${done}/${B.length} 완성 · 동시에 2개씩 만드는 중 · ${Math.round((Date.now()-t0)/1000)}초`;};prog();const progIv=setInterval(prog,1000);
   $('stage').scrollTop=0;
   await pool(B.map((it,i)=>async()=>{
     const m=x=>{it.st=x.replace(/<[^>]+>/g,'');drawBatch();};
@@ -649,6 +652,7 @@ async function runBatch(){
     }catch(e){it.st='실패: '+e.message;bad++;}
     done++;prog();save();drawBatch();drawGallery(true);
   }),2,()=>{});
+  clearInterval(progIv);
   RUN=false;VIEW=null;$('page').style.pointerEvents='';$('bGo').disabled=false;$('bGo').textContent='✨ 전부 만들기';
   const first=B.findIndex(x=>x.page);if(first>=0){S.cur=null;openItem(first);}
   drawGallery(true);
