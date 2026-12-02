@@ -171,6 +171,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <h2><span class="n">3</span>만들기</h2>
     <label>AI 연출컷 수</label>
     <div class="seg" id="nimg"></div>
+    <label style="display:flex;align-items:center;gap:6px;margin-top:10px;color:var(--navy);font-size:13px"><input type="checkbox" id="model"> 모델컷 넣기 (AI가 만든 가상 모델이 들고·입고·쓰는 사진)</label>
     <button class="btn hot" id="goAI" style="margin-top:10px">✨ AI로 상세페이지 만들기</button>
     <div class="row" style="margin-top:8px">
       <button class="btn ghost" id="goAItext" style="font-size:13px">AI 문구만 (사진은 원본)</button>
@@ -246,6 +247,7 @@ function bindInputs(){
   drawInfo();showPhoto();drawExtras();
   $('nimg').innerHTML=NIMG.map(n=>`<button data-n="${n}" class="${n==S.nimg?'on':''}">${n?n+'장':'안 만듦'}</button>`).join('');
   $('nimg').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.nimg=+b.dataset.n;[...$('nimg').children].forEach(c=>c.classList.toggle('on',+c.dataset.n==S.nimg));save();};
+  $('model').checked=!!S.model;$('model').onchange=e=>{S.model=e.target.checked;save();};
   drawThemes();
   $('plat').innerHTML=PLATS.map((p,i)=>`<button data-i="${i}" class="${i==S.plat?'on':''}">${p[0]} ${p[1]}</button>`).join('');
   $('plat').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.plat=+b.dataset.i;[...$('plat').children].forEach((c,i)=>c.classList.toggle('on',i==S.plat));fit();save();};
@@ -469,7 +471,7 @@ function ratioOf(s){if(s.type==='split'||s.type==='pain'||(s.type==='hero'&&s.va
 async function aiScene(desc,ratio,ref){
   const A=allPhotos();const base=A[(ref>=1&&A[ref-1])?ref-1:0];
   const refs=base.src===S.photo?[A[0]]:[A[0],base];
-  const prompt=`Use the exact product from the attached photo${refs.length>1?'s (photo 1 = main front view, photo 2 = '+base.kind+' — build this scene mainly from photo 2)':''}. Keep the product itself identical: same shape, proportions, colors, materials, printed text and logo — do not redesign it. Do not add any text, letters, captions or watermark. No visible human faces. Photorealistic high-end Korean e-commerce advertising photo, natural soft light, shallow depth of field. Scene: ${desc}`;
+  const prompt=`Use the exact product from the attached photo${refs.length>1?'s (photo 1 = main front view, photo 2 = '+base.kind+' — build this scene mainly from photo 2)':''}. Keep the product itself identical: same shape, proportions, colors, materials, printed text and logo — do not redesign it. Do not add any text, letters, captions or watermark. ${S.model?'If a person appears, they must be a fictional AI-generated adult model (not a real or famous person), natural and tasteful.':'No visible human faces.'} Photorealistic high-end Korean e-commerce advertising photo, natural soft light, shallow depth of field. Scene: ${desc}`;
   const body=r=>({contents:[{parts:[{text:prompt}].concat(refs.map(p=>({inline_data:{mime_type:mime(p.src),data:b64(p.src)}})))}],generationConfig:r?{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:r}}:{responseModalities:['TEXT','IMAGE']}});
   const M=S.mImg?[S.mImg]:IMG_MODELS;let j;
   try{j=await gem(M,body(ratio));}catch(e){if(/imageConfig|aspect/i.test(e.message))j=await gem(M,body(null));else throw e;}
@@ -495,7 +497,8 @@ const SHOTS=[
  'moody warm evening ambient light, cozy atmosphere',
  'several units or color variations arranged together, clean studio backdrop',
  'side angle at eye level on a minimal pedestal with strong soft shadow, gallery style'];
-function sceneFor(desc,k){return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting.`;}
+const MODEL_SHOTS=['a Korean model holding or wearing the product, upper body, natural lifestyle setting','a Korean model using the product in a real daily situation, candid moment','close-up of the model\'s hands with the product, face softly out of frame'];
+function sceneFor(desc,k){if(S.model&&k%2===1)return `${desc}\nShot type for this photo: ${MODEL_SHOTS[(k>>1)%3]}. This photo must look clearly different from the other photos — different background, angle, distance and lighting.`;return `${desc}\nShot type for this photo: ${SHOTS[k%SHOTS.length]}. This photo must look clearly different from the other photos in the set — different background, camera angle, distance and lighting.`;}
 async function runAI(withImg){
   if(!check(true))return;const t0=Date.now();
   try{
