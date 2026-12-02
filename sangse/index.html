@@ -133,7 +133,7 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
 <body>
 <header>
   <div style="font-size:26px">🛍️</div>
-  <div><h1>사진 한 장 상세페이지</h1><div class="sub">사진 + 장점 → 연출컷·문구·디자인까지, 쇼핑몰 규격으로 저장</div></div>
+  <div><h1>사진 한 장 상세페이지</h1><div class="sub">사진 + 장점 → 연출컷·문구·디자인까지, 쇼핑몰 규격으로 저장 · <b style="color:#FFD23F">판 12.02-c</b></div></div>
 </header>
 
 <div class="app">
@@ -150,6 +150,8 @@ details summary{cursor:pointer;font-size:13px;font-weight:800}
     <div id="bCtl" style="display:none">
       <label style="display:flex;align-items:center;gap:6px;color:var(--navy);font-size:13px"><input type="checkbox" id="bEnh"> 흐린·작은 사진은 먼저 AI로 선명하게 (가로세로 700px 미만)</label>
       <label>속도</label><div class="seg" id="spd"><button data-f="0">🎨 품질 우선</button><button data-f="1">⚡ 빠르게 (가벼운 그림 모델 · 3개씩 동시)</button></div>
+      <label>동시에 몇 개씩</label><div class="seg" id="bC"><button data-c="1">1개씩 (안정)</button><button data-c="2">2개씩</button><button data-c="3">3개씩</button></div>
+      <div class="hint">회사·관공서 인터넷이면 「1개씩」으로 하세요. 연결이 끊기면 자동으로 1개씩으로 줄이고 잠깐 쉬었다가 다시 해요.</div>
       <label>상품당 AI 연출컷 수</label><div class="seg" id="bN"></div>
       <button class="btn hot" id="bGo" style="margin-top:10px">✨ 전부 만들기</button>
       <div class="row" style="margin-top:8px"><button class="btn navy" id="bZip" style="font-size:13px">💾 전부 저장 (ZIP)</button><button class="btn ghost" id="bClear" style="font-size:13px;border-color:#C62828;color:#C62828">목록 비우기</button></div>
@@ -601,6 +603,7 @@ function bindBatch(){
   $('bN').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.bN=+b.dataset.n;[...$('bN').children].forEach(c=>c.classList.toggle('on',+c.dataset.n==S.bN));save();};
   if(S.bEnh==null)S.bEnh=true;$('bEnh').checked=S.bEnh;$('bEnh').onchange=e=>{S.bEnh=e.target.checked;save();};
   const ds=()=>[...$('spd').children].forEach(c=>c.classList.toggle('on',+c.dataset.f===(S.fast?1:0)));ds();$('spd').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.fast=b.dataset.f==='1';ds();save();};
+  if(!S.bC)S.bC=1;const dc=()=>[...$('bC').children].forEach(c=>c.classList.toggle('on',+c.dataset.c===S.bC));dc();$('bC').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.bC=+b.dataset.c;dc();save();};
   $('bGo').onclick=runBatch;$('bZip').onclick=zipBatch;
   $('bClear').onclick=()=>{if(!confirm('대량 목록을 모두 지울까요?'))return;S.batch=[];S.cur=null;drawBatch();save();};
   drawBatch();
@@ -645,9 +648,9 @@ async function runBatch(){
   stashCur();const t0=Date.now();let ok=0,bad=0,done=0;RUN=true;$('bGo').disabled=true;$('bGo').textContent='⏳ 만드는 중… 위 「한눈에 보기」에서 하나씩 나타나요';
   let redo=false;if(B.every(it=>it.page)){if(!confirm('모두 이미 만들어져 있어요. 전부 다시 만들까요?')){RUN=false;$('bGo').disabled=false;$('bGo').textContent='✨ 전부 만들기';return;}redo=true;}
   const T=B.filter(it=>redo||!it.page);B.forEach(it=>{if(!it.info)it.info=[];if(!it.photos)it.photos=[];if(T.includes(it)){it.page=null;it.st='기다리는 중';}});drawBatch();
-  const CON=S.fast?3:2;const prog=()=>{$('bMsg').className='status';$('bMsg').textContent=`📦 ${done}/${T.length} 완성 · 동시에 ${CON}개씩 만드는 중 · ${Math.round((Date.now()-t0)/1000)}초`+(B.length>T.length?` (이미 된 ${B.length-T.length}개는 건너뜀)`:'');};prog();const progIv=setInterval(prog,1000);
+  let CON=S.bC||1;const prog=()=>{$('bMsg').className='status';$('bMsg').textContent=`📦 ${done}/${T.length} 완성 · 동시에 ${CON}개씩 만드는 중 · ${Math.round((Date.now()-t0)/1000)}초`+(B.length>T.length?` (이미 된 ${B.length-T.length}개는 건너뜀)`:'');};prog();const progIv=setInterval(prog,1000);
   $('stage').scrollTop=0;
-  await pool(T.map((it,i)=>async()=>{
+  const jobs=T.map((it,i)=>async()=>{
     const m=x=>{it.st=x.replace(/<[^>]+>/g,'');drawBatch();};
     try{
       if(S.key&&S.bEnh&&(it.small||(await imgSize(it.photo))<700)){m('✨ 사진 선명하게…');try{it.orig=it.orig||it.photo;it.photo=await enhancePhoto(it.photo);}catch(e){}}
@@ -656,7 +659,10 @@ async function runBatch(){
       it.st='완성';ok++;
     }catch(e){it.st='실패: '+e.message;bad++;}
     done++;prog();save();drawBatch();drawGallery(true);
-  }),CON,()=>{});
+  });
+  // 적응형 실행: 연결 끊기면 1개씩으로 줄이고 쉬었다가 그 상품을 한 번 더
+  let qi=0;const retried=new Set();async function worker(w){while(qi<jobs.length&&w<CON){const k=qi++;await jobs[k]();const it=T[k];if(it.st&&it.st.startsWith('실패')&&/연결|Failed to fetch|시간 초과|2분/.test(it.st)&&!retried.has(k)){retried.add(k);CON=1;it.st='🔁 연결이 끊겨 10초 뒤 다시';drawBatch();await new Promise(z=>setTimeout(z,10000));done--;bad--;await jobs[k]();}}}
+  const ws=[];for(let w=0;w<CON;w++){ws.push(worker(w));await new Promise(z=>setTimeout(z,1500));}await Promise.all(ws);
   clearInterval(progIv);
   RUN=false;VIEW=null;$('page').style.pointerEvents='';$('bGo').disabled=false;$('bGo').textContent='✨ 전부 만들기';
   const first=B.findIndex(x=>x.page);if(first>=0){S.cur=null;openItem(first);}
